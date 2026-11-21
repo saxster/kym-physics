@@ -69,8 +69,23 @@ function animateWhileVisible(el, setup) {
   return { redraw() { state = null; if (visible) { cancelAnimationFrame(raf); raf = 0; start(); } } };
 }
 
+// Extension seam so subject books can supply custom stipple motifs, covers, or medallion renderers
+// without modifying shared web/book-engine sources.
+const beautyOverrides = { cover: null, motifs: {}, medal: null, palette: null };
+const beautyHelpers = { rng, gauss, cssVar, fit, animateWhileVisible };
+App.beauty = {
+  register(spec = {}) {
+    if (typeof spec.cover === 'function') beautyOverrides.cover = spec.cover;
+    if (spec.motifs && typeof spec.motifs === 'object') Object.assign(beautyOverrides.motifs, spec.motifs);
+    if (typeof spec.medal === 'function') beautyOverrides.medal = spec.medal;
+    if (spec.palette && typeof spec.palette === 'object') beautyOverrides.palette = spec.palette;
+  },
+  helpers: beautyHelpers,
+};
+
 // ------------------------------------------------------------------ cover: particles in Brownian motion
 function cover() {
+  if (beautyOverrides.cover) return beautyOverrides.cover(beautyHelpers);
   const host = document.querySelector('.cover');
   const canvas = host && host.querySelector('canvas.field');
   if (!canvas) return null;
@@ -374,12 +389,17 @@ const MOTIFS = {
 function volumes() {
   return [...document.querySelectorAll('.vol-art[data-motif]')].map(box => {
     const canvas = box.querySelector('canvas');
-    const make = MOTIFS[box.dataset.motif];
+    const make = beautyOverrides.motifs[box.dataset.motif] || MOTIFS[box.dataset.motif];
     if (!canvas || !make) return null;
     return animateWhileVisible(box, () => {
       const { ctx, w, h } = fit(canvas);
       const sec = box.closest('.volume') || box;
-      const col = { vol: cssVar(sec, '--vol', '#356d83'), ink: cssVar(sec, '--ink', '#1d332d'), proton: cssVar(sec, '--proton', '#a94730') };
+      const defaults = beautyOverrides.palette || { vol: '#356d83', ink: '#1d332d', proton: '#a94730' };
+      const col = {
+        vol: cssVar(sec, '--vol', defaults.vol),
+        ink: cssVar(sec, '--ink', defaults.ink),
+        proton: cssVar(sec, '--proton', defaults.proton),
+      };
       const draw = make(ctx, w, h, col, rng(box.dataset.motif));
       return { draw };
     });
@@ -388,6 +408,7 @@ function volumes() {
 
 // ------------------------------------------------------------------ medallions (people)
 function medal(el) {
+  if (beautyOverrides.medal) return beautyOverrides.medal(el, beautyHelpers);
   const canvas = el.querySelector('canvas');
   if (!canvas) return;
   const { ctx, w, h } = fit(canvas);

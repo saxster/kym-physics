@@ -2,6 +2,7 @@
 // Persists in App.store ('mastery') with zero streaks, XP, or internal engine jargon.
 import App from './core.js';
 import {
+  FSRS_RATING,
   createCard,
   createSkill,
   interleaveItems,
@@ -79,7 +80,8 @@ App.ready(() => {
       proof.lastProvenDay = null;
       proof.lastWrongAtMs = nowMs;
       proof.status = proof.status === 'proven' || proof.status === 'secure' ? 'retest_scheduled' : 'working';
-      card = scheduleFSRS(card, ratingFromAttempt(false, responseTimeMs), nowMs).card;
+      const scheduled = scheduleFSRS(card, ratingFromAttempt(false, responseTimeMs), nowMs);
+      card = { ...scheduled.card, dueAtMs: scheduled.dueAtMs };
       state.cards[id] = card;
     } else if (usedHelp) {
       proof.distinctDays = 0;
@@ -104,6 +106,40 @@ App.ready(() => {
     return { skill, proof, card };
   }
 
+  function reviewFlashcard(id, chapterId, skillId, rating, nowMs = Date.now()) {
+    if (!id) return null;
+    const cur = state.cards[id] || createCard();
+    const scheduled = scheduleFSRS(cur, rating, nowMs);
+    const card = { ...scheduled.card, dueAtMs: scheduled.dueAtMs };
+    state.cards[id] = card;
+    const isCorrect = rating >= FSRS_RATING.GOOD;
+    const prevProof = state.proofs[id] || {
+      id,
+      chapterId,
+      skillId,
+      status: 'unseen',
+      distinctDays: 0,
+      lastProvenDay: null,
+      lastWrongAtMs: null,
+    };
+    const day = localDayKey(nowMs);
+    const proof = { ...prevProof, chapterId, skillId, updatedAtMs: nowMs };
+    if (!isCorrect) {
+      proof.status = 'retest_scheduled';
+      proof.distinctDays = 0;
+    } else {
+      if (proof.lastProvenDay !== day) {
+        proof.distinctDays += 1;
+        proof.lastProvenDay = day;
+      }
+      proof.status = proof.distinctDays >= 2 ? 'secure' : 'proven';
+    }
+    state.proofs[id] = proof;
+    save();
+    App.emit('learn:change');
+    return { card, proof, intervalDays: scheduled.intervalDays };
+  }
+
   function dueChecks(nowMs = Date.now(), maxSitting = 3) {
     const today = localDayKey(nowMs);
     const candidates = Object.values(state.proofs).filter(p => {
@@ -119,12 +155,19 @@ App.ready(() => {
 
   App.mastery = {
     recordCheck,
+    reviewFlashcard,
     dueChecks,
     registerSkillLinks(links) {
       if (Array.isArray(links)) {
         state.links = links;
         save();
       }
+    },
+    getCard(id) {
+      return state.cards[id] || null;
+    },
+    cardCount() {
+      return Object.keys(state.cards).length;
     },
     getProof(id) {
       return state.proofs[id] || null;

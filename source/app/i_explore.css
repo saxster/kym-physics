@@ -381,3 +381,33 @@
 @media print {
   .explore .explore-stage { display: none !important; }
 }
+
+/* Explorer Observatory Preview Card (used when explorerShell is configured with preview) */
+.explore-preview-card {
+  margin: 1.2rem 0 1.1rem;
+  padding: 1.1rem 1.25rem 1rem;
+  border-radius: 14px;
+  background: #07111a;
+  border: 1.5px solid rgba(52, 211, 153, .42);
+  box-shadow: 0 16px 36px -18px rgba(4, 12, 20, .55);
+  color: #e2f1ec;
+}
+.explore-preview-kicker {
+  font: 700 .72rem/1.25 var(--sans);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #6ee7b7;
+  margin: 0 0 .65rem;
+}
+.explore-preview-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+.explore-preview-card figcaption {
+  font: 400 .9rem/1.5 var(--sans);
+  color: #cbd5e1 !important;
+  margin-top: .65rem;
+  max-width: none;
+}

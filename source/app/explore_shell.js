@@ -5,7 +5,7 @@ import App from './core.js';
 const { el } = App;
 const ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 4.2 L15.5 10 L6.5 15.8 Z" fill="currentColor"/></svg>';
 
-export function explorerShell(name, { label } = {}) {
+export function explorerShell(name, { label, preview: previewSpec } = {}) {
   App.ready(() => {
     const mount = document.querySelector(`[data-mount="${name}"]`);
     if (!mount) return;
@@ -28,6 +28,15 @@ export function explorerShell(name, { label } = {}) {
       preview = el('figure', { class: 'scale-preview' },
         el('img', { src: window.BOOK_SCALE_ART, width: 1536, height: 1024, loading: 'lazy', alt: 'An illustrated Mumbai neighbourhood with a room at its centre.' }),
         el('figcaption', {}, 'A room. A street. A world. Begin with one metre and see what surrounds it.'));
+      mount.append(preview);
+    } else if (previewSpec && previewSpec.svg) {
+      preview = el('figure', {
+        class: 'explore-preview-card',
+        html:
+          (previewSpec.kicker ? `<div class="explore-preview-kicker">${previewSpec.kicker}</div>` : '') +
+          previewSpec.svg +
+          (previewSpec.caption ? `<figcaption>${previewSpec.caption}</figcaption>` : ''),
+      });
       mount.append(preview);
     }
     mount.append(btn, msg, stage);
