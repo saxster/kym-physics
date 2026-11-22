@@ -331,6 +331,461 @@ function saveTakeawayToNotebook(summaryText, ctx) {
   return true;
 }
 
+// ------------------------------------------------------------------ A2UI 1.0 Runtime (Locked Catalog + Express Parser + Safe DOM Renderer)
+const A2UI_CATALOG_ID = 'https://kymaia.local/catalogs/kym-pedagogy/v1/catalog.json';
+const A2UI_ALLOWED_COMPONENTS = new Set([
+  'WonderPromptCard',
+  'TrapVsTruthCard',
+  'QuickChoiceCheck',
+  'FadedStepCard',
+  'KnowledgeSummaryCard',
+  'DiagramView',
+  'ChalkboardCanvas',
+  'AtlasStageCard',
+  'ActionStrip',
+  'SideDigressionCard',
+]);
+const A2UI_AGENT_ONLY_FUNCTIONS = new Set([
+  'focus_reading_block',
+  'highlight_exhibit_cell',
+  'pulse_byrne_role',
+  'push_side_digression',
+  'pop_side_digression',
+  'stage_moment',
+  'start_stage_activity',
+  'resolve_stage_check',
+]);
+const A2UI_JARGON_RE = /\b(?:a2ui|json pointer|mcp app|dataframe|system prompt)\b/i;
+const A2UI_POSITIONAL_PARAMS = {
+  WonderPromptCard: ['question', 'predictionLabel', 'predictionPath'],
+  TrapVsTruthCard: ['title', 'trapText', 'truthText', 'checkQuestion', 'trapLabel', 'truthLabel'],
+  QuickChoiceCheck: ['prompt', 'options', 'selectionPath', 'hintOnMiss'],
+  FadedStepCard: ['title', 'steps', 'fadedPrompt', 'answerPath', 'symbolicInput'],
+  KnowledgeSummaryCard: ['title', 'summary', 'subtitle', 'topicKind', 'tags'],
+  DiagramView: ['diagramType', 'title', 'items', 'summary'],
+  ChalkboardCanvas: ['title', 'shapes'],
+  AtlasStageCard: ['moduleID', 'title', 'caption', 'highlightByrneRole', 'counterfactualMode'],
+  ActionStrip: ['items'],
+  SideDigressionCard: ['query', 'resolutionHint'],
+};
+
+function ensureA2UIStyles() {
+  if (typeof document === 'undefined' || document.getElementById('cd-a2ui-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'cd-a2ui-styles';
+  style.textContent = [
+    '.cd-a2ui-surface{margin-top:8px;display:flex;flex-direction:column;gap:8px;}',
+    '.cd-a2ui-card{background:var(--paper,#fbf8f1);color:var(--ink,#1c1917);border:1px solid var(--border,rgba(0,0,0,.14));border-radius:10px;padding:10px 12px;max-width:100%;box-sizing:border-box;}',
+    '.cd-a2ui-eyebrow{font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.72;margin-bottom:4px;font-weight:600;}',
+    '.cd-a2ui-title{font-weight:600;font-size:14px;line-height:1.35;margin:0 0 6px;}',
+    '.cd-a2ui-body{font-size:13.5px;line-height:1.45;margin:0 0 6px;}',
+    '.cd-a2ui-trap-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:6px 0;}',
+    '.cd-a2ui-trap,.cd-a2ui-truth{padding:8px;border-radius:8px;font-size:13px;line-height:1.4;border:1px solid var(--border,rgba(0,0,0,.12));}',
+    '.cd-a2ui-trap{background:rgba(180,83,9,.08);}',
+    '.cd-a2ui-truth{background:rgba(29,78,216,.08);}',
+    '.cd-a2ui-input{width:100%;box-sizing:border-box;font-size:16px;padding:8px 10px;border-radius:8px;border:1px solid var(--border,rgba(0,0,0,.2));background:var(--bg,#fff);color:var(--ink,#111);margin:6px 0;}',
+    '.cd-a2ui-choice-list{display:flex;flex-direction:column;gap:6px;margin:6px 0;}',
+    '.cd-a2ui-choice{text-align:left;font-size:14px;padding:8px 10px;border-radius:8px;border:1px solid var(--border,rgba(0,0,0,.18));background:transparent;color:var(--ink,#111);cursor:pointer;}',
+    '.cd-a2ui-choice[aria-pressed="true"]{border-color:var(--accent,#1e3a5f);font-weight:600;}',
+    '.cd-a2ui-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}',
+    '.cd-a2ui-btn-primary{font-size:13px;font-weight:600;padding:7px 12px;border-radius:8px;border:none;background:var(--accent,#1e3a5f);color:#fff;cursor:pointer;}',
+    '.cd-a2ui-btn-secondary{font-size:13px;padding:7px 10px;border-radius:8px;border:1px solid var(--border,rgba(0,0,0,.2));background:transparent;color:var(--ink,#111);cursor:pointer;}',
+    '.cd-a2ui-note{font-size:12.5px;opacity:.82;margin:4px 0 0;}',
+  ].join('\n');
+  (document.head || document.documentElement).appendChild(style);
+}
+
+function splitTopLevelArgs(src, sep = ',') {
+  const out = [];
+  let cur = '', depth = 0, quote = '';
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (quote) {
+      cur += ch;
+      if (ch === '\\' && i + 1 < src.length) { cur += src[++i]; continue; }
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
+    if (ch === '(' || ch === '[' || ch === '{') { depth++; cur += ch; continue; }
+    if (ch === ')' || ch === ']' || ch === '}') { depth = Math.max(0, depth - 1); cur += ch; continue; }
+    if (ch === sep && depth === 0) {
+      if (cur.trim()) out.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
+function parseExpressValue(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    return s.slice(1, -1).replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\'/g, "'");
+  }
+  if (s === 'true') return true;
+  if (s === 'false') return false;
+  if (s === 'null' || s === 'nil') return null;
+  if (/^-?\d+(?:\.\d+)?$/.test(s)) return Number(s);
+  if (s.startsWith('$/')) return { '@path': s.slice(1) };
+  if (s.startsWith('[') && s.endsWith(']')) {
+    return splitTopLevelArgs(s.slice(1, -1)).map(parseExpressValue);
+  }
+  if (s.startsWith('{') && s.endsWith('}')) {
+    const obj = {};
+    for (const pair of splitTopLevelArgs(s.slice(1, -1))) {
+      const idx = pair.indexOf(':');
+      if (idx === -1) continue;
+      const k = pair.slice(0, idx).trim().replace(/^["']|["']$/g, '');
+      obj[k] = parseExpressValue(pair.slice(idx + 1));
+    }
+    return obj;
+  }
+  const fnMatch = /^([A-Za-z_][A-Za-z0-9_]*)\(([\s\S]*)\)$/.exec(s);
+  if (fnMatch) {
+    const [, fnName, argsText] = fnMatch;
+    const args = splitTopLevelArgs(argsText);
+    if (fnName === 'Event') {
+      const ev = { name: String(parseExpressValue(args[0]) || 'submit') };
+      for (let i = 1; i < args.length; i++) {
+        const kv = /^([A-Za-z_][A-Za-z0-9_]*)\s*=([\s\S]+)$/.exec(args[i]);
+        if (kv) {
+          ev[kv[1]] = parseExpressValue(kv[2]);
+        } else {
+          const val = parseExpressValue(args[i]);
+          if (val && typeof val === 'object' && !Array.isArray(val)) ev.context = val;
+        }
+      }
+      return { event: ev };
+    }
+    if (fnName === 'Call') {
+      const callName = String(parseExpressValue(args[0]) || '');
+      let callArgs = {};
+      if (args[1]) {
+        const parsedArg = parseExpressValue(args[1]);
+        if (parsedArg && typeof parsedArg === 'object') callArgs = parsedArg;
+      }
+      return { '@call': callName, args: callArgs };
+    }
+  }
+  return s;
+}
+
+function parseExpressBlockToWire(body, surfaceId = 'main') {
+  const lines = body.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('//') && !l.startsWith('#'));
+  const components = [];
+  const dataModel = {};
+  for (const line of lines) {
+    const pathAssign = /^\$\/([^\s=]+)\s*=\s*([\s\S]+)$/.exec(line);
+    if (pathAssign) {
+      const ptrParts = pathAssign[1].split('/').filter(Boolean);
+      let cursor = dataModel;
+      for (let i = 0; i < ptrParts.length - 1; i++) {
+        if (!cursor[ptrParts[i]] || typeof cursor[ptrParts[i]] !== 'object') cursor[ptrParts[i]] = {};
+        cursor = cursor[ptrParts[i]];
+      }
+      if (ptrParts.length) cursor[ptrParts[ptrParts.length - 1]] = parseExpressValue(pathAssign[2]);
+      continue;
+    }
+    const compAssign = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\(([\s\S]*)\)$/.exec(line);
+    if (compAssign) {
+      const [, id, compName, argsText] = compAssign;
+      const comp = { id, component: compName, '@catalogId': A2UI_CATALOG_ID };
+      const posNames = A2UI_POSITIONAL_PARAMS[compName] || [];
+      let posIdx = 0;
+      for (const arg of splitTopLevelArgs(argsText)) {
+        const kw = /^([A-Za-z_][A-Za-z0-9_]*)\s*=([\s\S]+)$/.exec(arg);
+        if (kw) {
+          comp[kw[1]] = parseExpressValue(kw[2]);
+        } else {
+          const keyName = posNames[posIdx++] || `arg${posIdx}`;
+          comp[keyName] = parseExpressValue(arg);
+        }
+      }
+      components.push(comp);
+    }
+  }
+  if (!components.length) return [];
+  return [{
+    version: '1.0',
+    createSurface: {
+      surfaceId,
+      catalogId: A2UI_CATALOG_ID,
+      components,
+      dataModel,
+    },
+  }];
+}
+
+function collectA2UIStringLeaves(node, out) {
+  if (typeof node === 'string') { out.push(node); return; }
+  if (Array.isArray(node)) { for (const x of node) collectA2UIStringLeaves(x, out); return; }
+  if (node && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node)) {
+      if (k === 'id' || k === 'component' || k === '@catalogId' || k === 'catalogId' || k === 'predictionPath' || k === 'selectionPath' || k === 'answerPath') continue;
+      collectA2UIStringLeaves(v, out);
+    }
+  }
+}
+
+function validateA2UICoachMessages(messages, visibleProse = '') {
+  if (!Array.isArray(messages) || !messages.length) return { valid: false, messages: [], reason: 'empty' };
+  const leaves = [];
+  if (visibleProse) leaves.push(visibleProse);
+  const sanitized = [];
+
+  for (const msg of messages) {
+    if (!msg || typeof msg !== 'object') return { valid: false, messages: [], reason: 'invalid_envelope' };
+    if (msg.version && msg.version !== '1.0' && msg.version !== 'v1.0') return { valid: false, messages: [], reason: 'unsupported_version' };
+    if (msg.createSurface) {
+      const cs = msg.createSurface;
+      if ('theme' in cs) return { valid: false, messages: [], reason: 'forbidden_theme_property' };
+      if (cs.catalogId && cs.catalogId !== A2UI_CATALOG_ID) return { valid: false, messages: [], reason: 'unsupported_catalog' };
+      const comps = Array.isArray(cs.components) ? cs.components : [];
+      if (!comps.length || !comps.some(c => c.id === 'root')) return { valid: false, messages: [], reason: 'missing_root' };
+      for (const comp of comps) {
+        if (!A2UI_ALLOWED_COMPONENTS.has(comp.component)) return { valid: false, messages: [], reason: `disallowed_component:${comp.component}` };
+        const fnCallName = comp.submitAction?.functionCall?.call || comp.submitAction?.['@call'];
+        if (fnCallName && A2UI_AGENT_ONLY_FUNCTIONS.has(fnCallName)) return { valid: false, messages: [], reason: `disallowed_caller:${fnCallName}` };
+        if (comp.component === 'ActionStrip' && Array.isArray(comp.items)) {
+          let seenPrimary = false;
+          comp.items = comp.items.slice(0, 3).map(item => {
+            if (!item || typeof item !== 'object') return item;
+            const itemFn = item.action?.functionCall?.call || item.functionCall?.call;
+            if (itemFn && A2UI_AGENT_ONLY_FUNCTIONS.has(itemFn)) throw new Error('disallowed_action_fn');
+            if (item.variant === 'primary') {
+              if (seenPrimary) return Object.assign({}, item, { variant: 'secondary' });
+              seenPrimary = true;
+            }
+            return item;
+          });
+        }
+        collectA2UIStringLeaves(comp, leaves);
+      }
+      collectA2UIStringLeaves(cs.dataModel, leaves);
+      sanitized.push(msg);
+    } else if (msg.updateDataModel || msg.updateComponents) {
+      collectA2UIStringLeaves(msg, leaves);
+      sanitized.push(msg);
+    }
+  }
+  const combined = leaves.join(' ');
+  if (CRISIS_RE.test(combined) || A2UI_JARGON_RE.test(combined)) {
+    return { valid: false, messages: [], reason: 'safety_or_jargon_violation' };
+  }
+  return { valid: true, messages: sanitized, reason: null };
+}
+
+function parseA2UICoachReply(rawText) {
+  const src = String(rawText || '');
+  const parts = [];
+  const rawMessages = [];
+  let cursor = 0;
+  let rejectedReason = null;
+
+  while (cursor < src.length) {
+    const idxExp = src.indexOf('<a2ui>', cursor);
+    const idxJson = src.indexOf('<a2ui-json>', cursor);
+    if (idxExp === -1 && idxJson === -1) {
+      parts.push(src.slice(cursor));
+      break;
+    }
+    const isJson = idxJson !== -1 && (idxExp === -1 || idxJson < idxExp);
+    const openIdx = isJson ? idxJson : idxExp;
+    const openLen = isJson ? 11 : 6;
+    const closeTag = isJson ? '</a2ui-json>' : '</a2ui>';
+    parts.push(src.slice(cursor, openIdx));
+
+    const bodyStart = openIdx + openLen;
+    const closeIdx = src.indexOf(closeTag, bodyStart);
+    const body = (closeIdx === -1 ? src.slice(bodyStart) : src.slice(bodyStart, closeIdx)).trim();
+    cursor = closeIdx === -1 ? src.length : closeIdx + closeTag.length;
+
+    try {
+      if (isJson) {
+        let jsonBody = body;
+        if (closeIdx === -1 && !jsonBody.endsWith('}') && !jsonBody.endsWith(']')) {
+          jsonBody = jsonBody.replace(/,\s*$/, '');
+        }
+        const parsed = JSON.parse(jsonBody);
+        if (Array.isArray(parsed)) rawMessages.push(...parsed);
+        else rawMessages.push(parsed);
+      } else {
+        rawMessages.push(...parseExpressBlockToWire(body));
+      }
+    } catch (e) {
+      rejectedReason = 'parse_error';
+    }
+  }
+
+  const visibleProse = parts.join('').replace(/\n{3,}/g, '\n\n').trim();
+  if (!rawMessages.length) {
+    return { visibleProse, surfaceMessages: [], rejectedReason };
+  }
+  try {
+    const gate = validateA2UICoachMessages(rawMessages, visibleProse);
+    return {
+      visibleProse,
+      surfaceMessages: gate.valid ? gate.messages : [],
+      rejectedReason: gate.valid ? null : gate.reason,
+    };
+  } catch (e) {
+    return { visibleProse, surfaceMessages: [], rejectedReason: e.message || 'gate_error' };
+  }
+}
+
+function renderA2UISurface(surfaceMessages, onEvent) {
+  if (!Array.isArray(surfaceMessages) || !surfaceMessages.length) return null;
+  ensureA2UIStyles();
+  const el = App.el;
+  const wrap = el('div', { class: 'cd-a2ui-surface' });
+
+  for (const msg of surfaceMessages) {
+    const cs = msg && msg.createSurface;
+    if (!cs || !Array.isArray(cs.components)) continue;
+    const dm = Object.assign({}, cs.dataModel || {});
+    const readPtr = (ptr) => {
+      if (!ptr) return '';
+      const segs = String(ptr).replace(/^\//, '').split('/').filter(Boolean);
+      let cur = dm;
+      for (const s of segs) {
+        if (!cur || typeof cur !== 'object') return '';
+        cur = cur[s];
+      }
+      return cur == null ? '' : String(cur);
+    };
+    const writePtr = (ptr, val) => {
+      const segs = String(ptr || '').replace(/^\//, '').split('/').filter(Boolean);
+      if (!segs.length) return;
+      let cur = dm;
+      for (let i = 0; i < segs.length - 1; i++) {
+        if (!cur[segs[i]] || typeof cur[segs[i]] !== 'object') cur[segs[i]] = {};
+        cur = cur[segs[i]];
+      }
+      cur[segs[segs.length - 1]] = val;
+    };
+
+    for (const comp of cs.components) {
+      if (!A2UI_ALLOWED_COMPONENTS.has(comp.component)) continue;
+      const card = el('div', { class: 'cd-a2ui-card', 'data-a2ui-component': comp.component });
+
+      if (comp.component === 'WonderPromptCard') {
+        card.append(el('div', { class: 'cd-a2ui-eyebrow' }, 'Wonder Prompt'));
+        card.append(el('p', { class: 'cd-a2ui-title' }, comp.question || ''));
+        if (comp.predictionLabel) card.append(el('p', { class: 'cd-a2ui-note' }, comp.predictionLabel));
+        const input = el('input', {
+          type: 'text',
+          class: 'cd-a2ui-input',
+          placeholder: 'Write your quick prediction first…',
+          value: readPtr(comp.predictionPath || '/guess/value'),
+          oninput: () => writePtr(comp.predictionPath || '/guess/value', input.value),
+        });
+        const btn = el('button', {
+          type: 'button',
+          class: 'cd-a2ui-btn-primary',
+          onclick: () => {
+            const val = input.value.trim() || 'Let me test my prediction';
+            if (typeof onEvent === 'function') onEvent({ name: 'submit_prediction', userMessage: val, context: { value: val } });
+          },
+        }, 'Check my intuition');
+        card.append(input, el('div', { class: 'cd-a2ui-actions' }, btn));
+      } else if (comp.component === 'TrapVsTruthCard') {
+        card.append(el('div', { class: 'cd-a2ui-eyebrow' }, 'What Moves vs What Stays'));
+        card.append(el('p', { class: 'cd-a2ui-title' }, comp.title || 'Check Invariant'));
+        const grid = el('div', { class: 'cd-a2ui-trap-grid' },
+          el('div', { class: 'cd-a2ui-trap' }, el('strong', {}, comp.trapLabel || 'Tempting Trap'), ': ', comp.trapText || ''),
+          el('div', { class: 'cd-a2ui-truth' }, el('strong', {}, comp.truthLabel || 'What Holds'), ': ', comp.truthText || ''),
+        );
+        card.append(grid);
+        if (comp.checkQuestion) {
+          card.append(el('p', { class: 'cd-a2ui-note' }, comp.checkQuestion));
+          const btn = el('button', {
+            type: 'button',
+            class: 'cd-a2ui-btn-primary',
+            onclick: () => {
+              if (typeof onEvent === 'function') onEvent({ name: 'test_invariant', userMessage: `Explain why this holds: ${comp.checkQuestion}`, context: {} });
+            },
+          }, 'Explain in my words');
+          card.append(el('div', { class: 'cd-a2ui-actions' }, btn));
+        }
+      } else if (comp.component === 'QuickChoiceCheck') {
+        card.append(el('div', { class: 'cd-a2ui-eyebrow' }, 'Quick Check'));
+        card.append(el('p', { class: 'cd-a2ui-title' }, comp.prompt || ''));
+        const list = el('div', { class: 'cd-a2ui-choice-list' });
+        const feedback = el('p', { class: 'cd-a2ui-note', hidden: true });
+        (comp.options || []).slice(0, 4).forEach((opt, idx) => {
+          const btn = el('button', {
+            type: 'button',
+            class: 'cd-a2ui-choice',
+            'aria-pressed': 'false',
+            onclick: () => {
+              [...list.children].forEach((b, i) => b.setAttribute('aria-pressed', String(i === idx)));
+              writePtr(comp.selectionPath || '/check/choice', String(opt));
+              if (typeof comp.correctIndex === 'number') {
+                const ok = idx === comp.correctIndex;
+                feedback.hidden = false;
+                feedback.textContent = ok ? 'Reasoning aligned — explain why that option holds.' : (comp.hintOnMiss || 'Re-check what quantity stays invariant here.');
+              }
+              if (typeof onEvent === 'function') {
+                onEvent({ name: 'select_choice', userMessage: `I picked "${opt}" — does my reasoning hold?`, context: { choice: opt, index: idx } });
+              }
+            },
+          }, String(opt));
+          list.append(btn);
+        });
+        card.append(list, feedback);
+      } else if (comp.component === 'FadedStepCard') {
+        card.append(el('div', { class: 'cd-a2ui-eyebrow' }, 'Worked Step'));
+        card.append(el('p', { class: 'cd-a2ui-title' }, comp.title || 'Next Step'));
+        for (const step of (comp.steps || [])) card.append(el('p', { class: 'cd-a2ui-body' }, String(step)));
+        if (comp.fadedPrompt) card.append(el('p', { class: 'cd-a2ui-note' }, comp.fadedPrompt));
+        const input = el('input', { type: 'text', class: 'cd-a2ui-input', placeholder: 'Fill the faded step…' });
+        const btn = el('button', {
+          type: 'button',
+          class: 'cd-a2ui-btn-primary',
+          onclick: () => {
+            const ans = input.value.trim();
+            if (!ans) { input.focus(); return; }
+            if (typeof onEvent === 'function') onEvent({ name: 'submit_step', userMessage: `My step is: ${ans}`, context: { answer: ans } });
+          },
+        }, 'Check step');
+        card.append(input, el('div', { class: 'cd-a2ui-actions' }, btn));
+      } else if (comp.component === 'ActionStrip') {
+        const strip = el('div', { class: 'cd-a2ui-actions' });
+        for (const item of (comp.items || []).slice(0, 3)) {
+          if (!item || typeof item !== 'object') continue;
+          const isPrimary = item.variant === 'primary';
+          strip.append(el('button', {
+            type: 'button',
+            class: isPrimary ? 'cd-a2ui-btn-primary' : 'cd-a2ui-btn-secondary',
+            onclick: () => {
+              const msgText = item.userMessage || item.label || 'Continue';
+              if (typeof onEvent === 'function') onEvent({ name: item.eventName || 'action', userMessage: msgText, context: {} });
+            },
+          }, String(item.label || 'Continue')));
+        }
+        card.append(strip);
+      } else {
+        card.append(el('div', { class: 'cd-a2ui-eyebrow' }, comp.topicKind || comp.component));
+        if (comp.title) card.append(el('p', { class: 'cd-a2ui-title' }, String(comp.title)));
+        if (comp.summary || comp.caption || comp.query) {
+          card.append(el('p', { class: 'cd-a2ui-body' }, String(comp.summary || comp.caption || comp.query)));
+        }
+        for (const fact of (comp.quickFacts || []).slice(0, 4)) {
+          if (fact && typeof fact === 'object') {
+            card.append(el('p', { class: 'cd-a2ui-note' }, `${fact.label}: ${fact.value}`));
+          }
+        }
+      }
+      wrap.append(card);
+    }
+  }
+  return wrap.children.length ? wrap : null;
+}
+
 // ------------------------------------------------------------------ Grounded Local & Cloud Socratic Synthesis
 function buildSystemInstruction(ctx, persona, phase, vk, forceDirectExplain = false) {
   return [
@@ -350,6 +805,8 @@ function buildSystemInstruction(ctx, persona, phase, vk, forceDirectExplain = fa
     ctx.fiveTerms.length ? `- Key Understand-It Concepts in Chapter: ${ctx.fiveTerms.map(f => `${f.term} (${f.firstAns})`).join(' | ')}` : '',
     ctx.carefulTraps.length ? `- Misconception Watchouts: ${ctx.carefulTraps.join(' | ')}` : '',
     ctx.schoolBridges.length ? `- School / Exam Wording Bridge: ${ctx.schoolBridges.join(' | ')}` : '',
+    `OPTIONAL INTERACTIVE CARD (<a2ui>...</a2ui>):`,
+    `- Only when a structured card clarifies thinking, append ONE compact <a2ui> block using ONLY: WonderPromptCard, TrapVsTruthCard, QuickChoiceCheck, FadedStepCard, KnowledgeSummaryCard, ActionStrip. Never emit a theme block or internal jargon.`,
   ].filter(Boolean).join('\n');
 }
 
@@ -357,6 +814,15 @@ function generateLocalGroundedReply(userText, ctx, persona, phase, forceDirectEx
   const q = userText.toLowerCase();
   const isDirect = forceDirectExplain || /\b(?:just explain|explain directly|tell me the answer|stop asking)\b/i.test(q);
   const matchedFive = ctx.fiveTerms.find(f => q.includes(f.term.toLowerCase())) || ctx.fiveTerms[0];
+  const makeFollowUpStrip = (topic) => ({
+    id: 'actions',
+    component: 'ActionStrip',
+    '@catalogId': A2UI_CATALOG_ID,
+    items: [
+      { label: `Quiz me on ${topic.slice(0, 22)}`, variant: 'primary', userMessage: `Quiz me with one Socratic check on ${topic}.` },
+      { label: 'Common trap', variant: 'secondary', userMessage: `What is the common trap in ${topic}?` },
+    ],
+  });
 
   if (persona.id === 'sparky' && !isDirect) {
     const topic = matchedFive ? matchedFive.term : ctx.sectionTitle;
@@ -364,6 +830,24 @@ function generateLocalGroundedReply(userText, ctx, persona, phase, forceDirectEx
       text: `Wait a minute — my notebook says ${topic} happens just because the system "wants" to balance itself! Why would a strict examiner cross out the word "wants"? What is the real physical or biological mechanism in ${ctx.sectionTitle}?`,
       tag: `Sparky Protégé Mode · Ch ${ctx.chapterNumber}`,
       pointQuery: topic,
+      surfaceMessages: [{
+        version: '1.0',
+        createSurface: {
+          surfaceId: `coach-${ctx.chapterId}`,
+          catalogId: A2UI_CATALOG_ID,
+          components: [{
+            id: 'root',
+            component: 'TrapVsTruthCard',
+            '@catalogId': A2UI_CATALOG_ID,
+            title: `Cure Sparky's Confusion · ${topic}`,
+            trapLabel: "Sparky's Claim",
+            trapText: `${topic} happens because it "wants" to balance out.`,
+            truthLabel: 'Real Mechanism',
+            truthText: 'State the physical actor and cause-and-effect link.',
+            checkQuestion: `How would you explain ${topic} without using "wants"?`,
+          }],
+        },
+      }],
     };
   }
 
@@ -372,19 +856,47 @@ function generateLocalGroundedReply(userText, ctx, persona, phase, forceDirectEx
       ? `${matchedFive.term}: ${matchedFive.firstAns}`
       : (ctx.sectionExcerpt ? ctx.sectionExcerpt.split(/(?<=[.!?])\s+/).slice(0, 3).join(' ') : `In ${ctx.sectionTitle}, trace what moves, what stays conserved, and what gradient drives the change.`);
     const trap = ctx.carefulTraps[0] ? ` Watch out for the common trap: ${ctx.carefulTraps[0].slice(0, 160)}` : '';
+    const topic = matchedFive ? matchedFive.term : ctx.sectionTitle;
     return {
       text: `Here is the direct step-by-step mechanism for ${ctx.sectionTitle}: ${core}${trap}`,
       tag: `Direct First-Principles Explanation · Ch ${ctx.chapterNumber}`,
-      pointQuery: matchedFive ? matchedFive.term : ctx.sectionTitle,
+      pointQuery: topic,
+      surfaceMessages: [{
+        version: '1.0',
+        createSurface: {
+          surfaceId: `coach-direct-${ctx.chapterId}`,
+          catalogId: A2UI_CATALOG_ID,
+          components: [Object.assign({}, makeFollowUpStrip(topic), { id: 'root' })],
+        },
+      }],
     };
   }
 
   if (q.includes('trap') || q.includes('careful') || q.includes('mistake') || persona.id === 'examiner') {
     const trapText = ctx.carefulTraps[0] || (matchedFive ? `Avoid using "${matchedFive.term}" as a bare label without naming what physically moves or collides.` : `In ${ctx.sectionTitle}, always state the physical gradient or mechanism rather than saying a particle "wants" to move.`);
+    const topic = matchedFive ? matchedFive.term : ctx.sectionTitle;
     return {
       text: `Here is the classic trap to watch for in ${ctx.sectionTitle}: ${trapText} How would you phrase the mechanism in one crisp sentence so an examiner awards full marks?`,
       tag: `Examiner Wording & Trap Check · Ch ${ctx.chapterNumber}`,
-      pointQuery: matchedFive ? matchedFive.term : ctx.sectionTitle,
+      pointQuery: topic,
+      surfaceMessages: [{
+        version: '1.0',
+        createSurface: {
+          surfaceId: `coach-trap-${ctx.chapterId}`,
+          catalogId: A2UI_CATALOG_ID,
+          components: [{
+            id: 'root',
+            component: 'TrapVsTruthCard',
+            '@catalogId': A2UI_CATALOG_ID,
+            title: `Trap Check · ${ctx.sectionTitle}`,
+            trapLabel: 'Common Slip',
+            trapText,
+            truthLabel: 'Examiner Standard',
+            truthText: 'Name the concrete actor, gradient, or invariant law.',
+            checkQuestion: 'Try stating the rule in one crisp sentence.',
+          }],
+        },
+      }],
     };
   }
 
@@ -393,6 +905,22 @@ function generateLocalGroundedReply(userText, ctx, persona, phase, forceDirectEx
       text: `Let’s look right at "${matchedFive.term}" in ${ctx.sectionTitle}. ${matchedFive.firstAns || ''} Before we name the rule, what do you picture changing on screen if we double the driving gradient?`,
       tag: `${persona.label} · ${phase.label}`,
       pointQuery: matchedFive.term,
+      surfaceMessages: [{
+        version: '1.0',
+        createSurface: {
+          surfaceId: `coach-wonder-${ctx.chapterId}`,
+          catalogId: A2UI_CATALOG_ID,
+          components: [{
+            id: 'root',
+            component: 'WonderPromptCard',
+            '@catalogId': A2UI_CATALOG_ID,
+            question: `What changes inside "${matchedFive.term}" if we double the driving gradient?`,
+            predictionLabel: 'Test your prediction before revealing the full rule:',
+            predictionPath: '/guess/value',
+          }],
+          dataModel: { guess: { value: '' } },
+        },
+      }],
     };
   }
 
@@ -401,6 +929,22 @@ function generateLocalGroundedReply(userText, ctx, persona, phase, forceDirectEx
     text: `${leadSentence} Let’s test our mental model: what is the concrete actor moving here, and what force, collision, or gradient pushes it?`,
     tag: `${persona.label} · ${phase.label}`,
     pointQuery: ctx.sectionTitle,
+    surfaceMessages: [{
+      version: '1.0',
+      createSurface: {
+        surfaceId: `coach-probe-${ctx.chapterId}`,
+        catalogId: A2UI_CATALOG_ID,
+        components: [{
+          id: 'root',
+          component: 'WonderPromptCard',
+          '@catalogId': A2UI_CATALOG_ID,
+          question: `What concrete actor moves in ${ctx.sectionTitle}, and what gradient drives it?`,
+          predictionLabel: 'Draft a one-line prediction:',
+          predictionPath: '/guess/value',
+        }],
+        dataModel: { guess: { value: '' } },
+      },
+    }],
   };
 }
 
@@ -705,6 +1249,11 @@ App.ready(() => {
             m.tag ? el('span', { class: 'cd-msg-tag' }, m.tag) : null,
           ),
           el('p', { class: 'cd-msg-text' }, m.text),
+          m.surfaceMessages && m.surfaceMessages.length
+            ? renderA2UISurface(m.surfaceMessages, ev => {
+              if (ev && ev.userMessage) handleUserTurn(ev.userMessage, false);
+            })
+            : null,
         );
         if (m.pointQuery || m.role === 'coach') {
           const actions = el('div', { class: 'cd-msg-actions' });
@@ -1032,7 +1581,8 @@ App.ready(() => {
               currentInputTranscript = '';
             }
             if (currentOutputTranscript.trim()) {
-              const outText = currentOutputTranscript.trim();
+              const parsedOut = parseA2UICoachReply(currentOutputTranscript.trim());
+              const outText = parsedOut.visibleProse || currentOutputTranscript.trim();
               currentOutputTranscript = '';
               messages.push({
                 role: 'coach',
@@ -1040,6 +1590,7 @@ App.ready(() => {
                 tag: `Gemini Live Full-Duplex · Ch ${ctx.chapterNumber}`,
                 text: outText,
                 pointQuery: ctx.sectionTitle,
+                surfaceMessages: parsedOut.surfaceMessages,
               });
               renderMessages();
               if (useElevenVoice) {
@@ -1148,11 +1699,17 @@ App.ready(() => {
     let replyText = null;
     let replyTag = `${cur.preset.label} · ${phase.label}`;
     let pointQuery = ctx.sectionTitle;
+    let surfaceMessages = [];
 
     if (cur.hasGemini) {
       try {
         setLiveStatus(liveState === 'idle' ? 'idle' : 'connecting', 'Thinking…');
-        replyText = await generateGeminiSocraticReply(text, ctx, activePersona, phase, cur, messages, forceDirectExplain);
+        const rawReply = await generateGeminiSocraticReply(text, ctx, activePersona, phase, cur, messages, forceDirectExplain);
+        if (rawReply) {
+          const parsedCloud = parseA2UICoachReply(rawReply);
+          replyText = parsedCloud.visibleProse || rawReply;
+          surfaceMessages = parsedCloud.surfaceMessages || [];
+        }
         replyTag = `Gemini + ${cur.hasElevenLabs ? 'ElevenLabs en-GB' : cur.preset.label} · Ch ${ctx.chapterNumber}`;
       } catch (e) {
         replyText = null;
@@ -1164,6 +1721,8 @@ App.ready(() => {
       replyText = local.text;
       replyTag = local.tag;
       pointQuery = local.pointQuery;
+      const gated = validateA2UICoachMessages(local.surfaceMessages || [], replyText);
+      surfaceMessages = gated.valid ? gated.messages : [];
     }
 
     // Advance 4-phase loop naturally
@@ -1176,6 +1735,7 @@ App.ready(() => {
       tag: replyTag,
       text: replyText,
       pointQuery,
+      surfaceMessages,
     });
     renderMessages();
     if (pointQuery) findAndPointOnPage(pointQuery);
@@ -1260,5 +1820,7 @@ App.ready(() => {
     close: () => toggleDesk(false),
     startLiveVoice: () => { toggleDesk(true); startFullDuplexCall(); },
     stopLiveVoice: () => stopFullDuplexCall(),
+    parseA2UICoachReply,
+    renderA2UISurface,
   };
 });
