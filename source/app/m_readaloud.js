@@ -262,16 +262,20 @@ function synthEleven1(text, voiceId, apiKey) {
   pr.catch(() => elevenCache.delete(key));
   if (elevenCache.size > 40) {
     const oldest = elevenCache.keys().next().value;
+    const oldPr = elevenCache.get(oldest);
     elevenCache.delete(oldest);
+    if (oldPr) oldPr.then(url => { try { URL.revokeObjectURL(url); } catch (e) {} }).catch(() => {});
   }
   return pr;
 }
 
+let elevenSessionFallback = false;
+
 function engine() {
   const v = App.store.get('readaloud:voice', null);
   const cfg = getElevenConfig();
-  if (cfg.hasElevenLabs && v && v.startsWith('elevenlabs:')) return 'elevenlabs';
-  if (cfg.hasElevenLabs && v == null && (cfg.voiceMode === 'elevenlabs_british' || cfg.voiceMode === 'hybrid_duplex_elevenlabs')) {
+  if (!elevenSessionFallback && cfg.hasElevenLabs && v && v.startsWith('elevenlabs:')) return 'elevenlabs';
+  if (!elevenSessionFallback && cfg.hasElevenLabs && v == null && (cfg.voiceMode === 'elevenlabs_british' || cfg.voiceMode === 'hybrid_duplex_elevenlabs')) {
     return 'elevenlabs';
   }
   if (!kokoroPossible || K.fallback || K.state === 'failed') return 'system';
@@ -293,6 +297,7 @@ function loadKokoro() {
   try {
     const url = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' }));
     K.worker = new Worker(url, { type: 'module' });
+    URL.revokeObjectURL(url);
   } catch (e) { kokoroFailed('no worker'); return p; }
   K.worker.onmessage = e => {
     const m = e.data;
@@ -416,9 +421,9 @@ function speakElevenLabs(s, token) {
     a.play().catch(() => { if (token === st.token) fallBack('Could not start ElevenLabs audio playback, switching to in-browser voice.'); });
   }).catch(() => {
     if (token !== st.token) return;
-    App.store.set('readaloud:voice', kokoroPossible ? ISABELLA : 'system');
+    elevenSessionFallback = true;
     fillVoices();
-    note('ElevenLabs British voice could not be reached (check your API key in Settings), so Isabella’s voice is reading.');
+    note('ElevenLabs British voice could not be reached for this session, so Isabella’s voice is reading.');
     if (st.playing && !st.paused) { st.token++; speakCurrent(); }
   });
 }

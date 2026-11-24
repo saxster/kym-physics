@@ -528,6 +528,12 @@
   border-color: var(--ink);
 }
 
+@media (pointer: coarse), screen and (max-width: 700px) {
+  .vk-input, .vk-select, .cd-input {
+    font-size: 16px;
+  }
+}
+
 @media screen and (max-width: 700px) {
   .coach-desk {
     top: auto;

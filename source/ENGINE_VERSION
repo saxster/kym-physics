@@ -1,4 +1,4 @@
-Book engine from teaching_kit (web/book-engine) at f29c23d+dirty, vendored by web/vendor.mjs.
+Book engine from teaching_kit (web/book-engine) at 358fc7d+dirty, vendored by web/vendor.mjs.
 Do not edit these files here: change teaching_kit/web/book-engine, then run
   node web/vendor.mjs <this directory>
 in teaching_kit. Check before publishing with --check.
@@ -9,6 +9,7 @@ Files:
   SKILL.md
   STORYWRITING.md
   WRITING.md
+  __pycache__/md_export.cpython-311.pyc
   app/d_map.css
   app/e_readaloud.css
   app/explore_shell.js

@@ -515,5 +515,5 @@ App.ready(() => {
   window.addEventListener('resize', redraw);
   App.on('still:change', () => parts.forEach(p => p.redraw && p.redraw()));
   try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw); } catch (e) {}
-  new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] });
+  new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-medium'] });
 });

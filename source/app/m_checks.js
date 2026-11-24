@@ -108,7 +108,21 @@ function setupCheck(box) {
   });
   rateBtns.forEach(b => b.addEventListener('click', () => {
     playSound('tick');
-    const s = store.get(key, {}); s.r = b.dataset.r; s.a = ta.value; s.rt = rtTa.value; s.seen = true; s.t = Date.now(); store.set(key, s);
+    const r = b.dataset.r;
+    const s = store.get(key, {}); s.r = r; s.a = ta.value; s.rt = rtTa.value; s.seen = true; s.t = Date.now(); store.set(key, s);
+    if (App.mastery && App.mastery.recordCheck) {
+      const chEl = box.closest('article.chapter, section[data-chapter], [id^="ch"]');
+      const chapterId = (chEl && (chEl.dataset.chapter || chEl.id)) || box.dataset.chapter || 'ch-1';
+      const skillId = box.dataset.skill || id;
+      App.mastery.recordCheck({
+        id,
+        chapterId,
+        skillId,
+        isCorrect: r === 'got',
+        usedHelp: r === 'partly',
+        confidence: s.conf || null,
+      });
+    }
     paintRating(s.r); App.emit('learn:change');
   }));
   again.addEventListener('click', () => {
@@ -270,7 +284,23 @@ function setupPredict(box) {
   function choose(i) {
     playSound('tick');
     const prev = store.get(key, {}) || {};
-    store.set(key, { ...prev, c: i, o: clean(btns[i].querySelector('.pred-t').textContent), q, t: Date.now() });
+    const chosenText = clean(btns[i].querySelector('.pred-t').textContent);
+    store.set(key, { ...prev, c: i, o: chosenText, q, t: Date.now() });
+    if (App.mastery && App.mastery.recordCheck) {
+      const chEl = box.closest('article.chapter, section[data-chapter], [id^="ch"]');
+      const chapterId = (chEl && (chEl.dataset.chapter || chEl.id)) || box.dataset.chapter || 'ch-1';
+      const skillId = box.dataset.skill || id;
+      const correctIdx = box.dataset.correct != null ? Number(box.dataset.correct) : -1;
+      const isCorrect = correctIdx >= 0 ? i === correctIdx : true;
+      App.mastery.recordCheck({
+        id: 'pred:' + id,
+        chapterId,
+        skillId,
+        isCorrect,
+        usedHelp: false,
+        confidence: prev.conf || null,
+      });
+    }
     paint(true); App.emit('learn:change');
   }
   again.addEventListener('click', () => {

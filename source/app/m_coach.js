@@ -552,22 +552,46 @@ function validateA2UICoachMessages(messages, visibleProse = '') {
         if (fnCallName && A2UI_AGENT_ONLY_FUNCTIONS.has(fnCallName)) return { valid: false, messages: [], reason: `disallowed_caller:${fnCallName}` };
         if (comp.component === 'ActionStrip' && Array.isArray(comp.items)) {
           let seenPrimary = false;
-          comp.items = comp.items.slice(0, 3).map(item => {
-            if (!item || typeof item !== 'object') return item;
-            const itemFn = item.action?.functionCall?.call || item.functionCall?.call;
-            if (itemFn && A2UI_AGENT_ONLY_FUNCTIONS.has(itemFn)) throw new Error('disallowed_action_fn');
-            if (item.variant === 'primary') {
-              if (seenPrimary) return Object.assign({}, item, { variant: 'secondary' });
-              seenPrimary = true;
+          const cleanedItems = [];
+          for (const item of comp.items.slice(0, 3)) {
+            if (!item || typeof item !== 'object') { cleanedItems.push(item); continue; }
+            const itemFn = item.action?.functionCall?.call || item.action?.['@call'] || item.functionCall?.call || item['@call'];
+            if (itemFn && A2UI_AGENT_ONLY_FUNCTIONS.has(itemFn)) {
+              return { valid: false, messages: [], reason: `disallowed_action_fn:${itemFn}` };
             }
-            return item;
-          });
+            if (item.variant === 'primary') {
+              if (seenPrimary) cleanedItems.push(Object.assign({}, item, { variant: 'secondary' }));
+              else { seenPrimary = true; cleanedItems.push(item); }
+            } else {
+              cleanedItems.push(item);
+            }
+          }
+          comp.items = cleanedItems;
         }
         collectA2UIStringLeaves(comp, leaves);
       }
       collectA2UIStringLeaves(cs.dataModel, leaves);
       sanitized.push(msg);
-    } else if (msg.updateDataModel || msg.updateComponents) {
+    } else if (msg.updateComponents) {
+      const uc = msg.updateComponents;
+      const comps = Array.isArray(uc.components) ? uc.components : [];
+      for (const comp of comps) {
+        if (!comp || !A2UI_ALLOWED_COMPONENTS.has(comp.component)) {
+          return { valid: false, messages: [], reason: `disallowed_component:${comp?.component || 'unknown'}` };
+        }
+        const fnCallName = comp.submitAction?.functionCall?.call || comp.submitAction?.['@call'];
+        if (fnCallName && A2UI_AGENT_ONLY_FUNCTIONS.has(fnCallName)) {
+          return { valid: false, messages: [], reason: `disallowed_caller:${fnCallName}` };
+        }
+        collectA2UIStringLeaves(comp, leaves);
+      }
+      sanitized.push(msg);
+    } else if (msg.updateDataModel) {
+      const ud = msg.updateDataModel;
+      const ptr = String(ud.path || '');
+      if (/(?:^|\/)(?:__proto__|prototype|constructor)(?:\/|$)/.test(ptr)) {
+        return { valid: false, messages: [], reason: 'unsafe_data_path' };
+      }
       collectA2UIStringLeaves(msg, leaves);
       sanitized.push(msg);
     }
@@ -646,24 +670,28 @@ function renderA2UISurface(surfaceMessages, onEvent) {
   for (const msg of surfaceMessages) {
     const cs = msg && msg.createSurface;
     if (!cs || !Array.isArray(cs.components)) continue;
-    const dm = Object.assign({}, cs.dataModel || {});
+    const FORBIDDEN_PTR_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+    const dm = Object.assign(Object.create(null), cs.dataModel || {});
     const readPtr = (ptr) => {
       if (!ptr) return '';
       const segs = String(ptr).replace(/^\//, '').split('/').filter(Boolean);
       let cur = dm;
       for (const s of segs) {
-        if (!cur || typeof cur !== 'object') return '';
+        if (FORBIDDEN_PTR_KEYS.has(s) || !cur || typeof cur !== 'object' || !Object.prototype.hasOwnProperty.call(cur, s)) return '';
         cur = cur[s];
       }
       return cur == null ? '' : String(cur);
     };
     const writePtr = (ptr, val) => {
       const segs = String(ptr || '').replace(/^\//, '').split('/').filter(Boolean);
-      if (!segs.length) return;
+      if (!segs.length || segs.some(s => FORBIDDEN_PTR_KEYS.has(s))) return;
       let cur = dm;
       for (let i = 0; i < segs.length - 1; i++) {
-        if (!cur[segs[i]] || typeof cur[segs[i]] !== 'object') cur[segs[i]] = {};
-        cur = cur[segs[i]];
+        const key = segs[i];
+        if (!Object.prototype.hasOwnProperty.call(cur, key) || !cur[key] || typeof cur[key] !== 'object') {
+          cur[key] = Object.create(null);
+        }
+        cur = cur[key];
       }
       cur[segs[segs.length - 1]] = val;
     };
@@ -951,16 +979,23 @@ function generateLocalGroundedReply(userText, ctx, persona, phase, forceDirectEx
 async function generateGeminiSocraticReply(userText, ctx, persona, phase, vk, history, forceDirectExplain) {
   if (!vk.hasGemini) return null;
   const sys = buildSystemInstruction(ctx, persona, phase, vk, forceDirectExplain);
-  const contents = history.slice(-6).map(m => ({
+  const recent = history.slice(-6);
+  const contents = recent.map(m => ({
     role: m.role === 'coach' ? 'model' : 'user',
     parts: [{ text: m.text }],
   }));
-  contents.push({ role: 'user', parts: [{ text: userText }] });
+  const lastEntry = recent[recent.length - 1];
+  if (!lastEntry || lastEntry.role === 'coach' || lastEntry.text !== userText) {
+    contents.push({ role: 'user', parts: [{ text: userText }] });
+  }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(vk.geminiApiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`;
   const resp = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': vk.geminiApiKey,
+    },
     body: JSON.stringify({
       system_instruction: { parts: [{ text: sys }] },
       contents,
@@ -1429,7 +1464,7 @@ App.ready(() => {
       speechRec.interimResults = true;
       speechRecActive = true;
 
-      speechRec.onSpeechStart = () => {
+      speechRec.onspeechstart = () => {
         if (liveState === 'speaking') {
           stopPlaybackBuffers();
           clearDeicticHighlight();
@@ -1530,11 +1565,11 @@ App.ready(() => {
             msg = JSON.parse(raw);
           } catch (e) { return; }
 
-          if (msg.setupComplete !== undefined || !wsSetupDone) {
+          if (msg.setupComplete !== undefined) {
             wsSetupDone = true;
             setLiveStatus('listening', `Live Full-Duplex · Listening (${cur.preset.label} · en-GB)`);
             startMicrophoneForWebSocket().catch(() => {});
-            if (msg.setupComplete !== undefined) return;
+            return;
           }
 
           if (msg.toolCall && Array.isArray(msg.toolCall.functionCalls)) {
@@ -1581,8 +1616,10 @@ App.ready(() => {
               currentInputTranscript = '';
             }
             if (currentOutputTranscript.trim()) {
-              const parsedOut = parseA2UICoachReply(currentOutputTranscript.trim());
-              const outText = parsedOut.visibleProse || currentOutputTranscript.trim();
+              const rawOut = currentOutputTranscript.trim();
+              const parsedOut = parseA2UICoachReply(rawOut);
+              const outText = parsedOut.visibleProse
+                || (parsedOut.rejectedReason ? 'Let us focus on the active idea in this section — what stays fixed here?' : rawOut);
               currentOutputTranscript = '';
               messages.push({
                 role: 'coach',
@@ -1613,6 +1650,8 @@ App.ready(() => {
             // Fall back cleanly to continuous speech recognition + Gemini REST + ElevenLabs/Isabella duplex loop
             ws = null;
             startSpeechRecognitionDuplexLoop();
+          } else {
+            stopFullDuplexCall();
           }
         };
       };
@@ -1702,17 +1741,25 @@ App.ready(() => {
     let surfaceMessages = [];
 
     if (cur.hasGemini) {
+      const prevState = liveState;
       try {
         setLiveStatus(liveState === 'idle' ? 'idle' : 'connecting', 'Thinking…');
         const rawReply = await generateGeminiSocraticReply(text, ctx, activePersona, phase, cur, messages, forceDirectExplain);
         if (rawReply) {
           const parsedCloud = parseA2UICoachReply(rawReply);
-          replyText = parsedCloud.visibleProse || rawReply;
+          replyText = parsedCloud.visibleProse
+            || (parsedCloud.rejectedReason ? null : rawReply);
           surfaceMessages = parsedCloud.surfaceMessages || [];
         }
         replyTag = `Gemini + ${cur.hasElevenLabs ? 'ElevenLabs en-GB' : cur.preset.label} · Ch ${ctx.chapterNumber}`;
       } catch (e) {
         replyText = null;
+      } finally {
+        if (prevState === 'idle') {
+          setLiveStatus('idle', 'Ready · 1-on-1 Full-Duplex Tutor');
+        } else if (liveState === 'connecting') {
+          setLiveStatus('listening', `Live Full-Duplex · Listening (${cur.preset.label} · en-GB)`);
+        }
       }
     }
 

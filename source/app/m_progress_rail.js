@@ -100,22 +100,34 @@ function initProgressRail() {
     });
   }
 
+  let syncingSpine = false;
   function syncSpineState(nav) {
-    if (!nav) return;
-    enrichSpine(nav);
-    const links = [...nav.querySelectorAll('ol > li > a[data-sec]')];
-    let activeIdx = links.findIndex(a => a.getAttribute('aria-current') === 'location');
-    if (activeIdx < 0 && currentSecId) {
-      activeIdx = links.findIndex(a => a.dataset.sec === currentSecId);
+    if (!nav || syncingSpine) return;
+    syncingSpine = true;
+    try {
+      enrichSpine(nav);
+      const links = [...nav.querySelectorAll('ol > li > a[data-sec]')];
+      let activeIdx = links.findIndex(a => a.getAttribute('aria-current') === 'location');
+      if (activeIdx < 0 && currentSecId) {
+        activeIdx = links.findIndex(a => a.dataset.sec === currentSecId);
+      }
+      links.forEach((a, idx) => {
+        const li = a.parentElement;
+        if (!li) return;
+        if (activeIdx >= 0 && idx < activeIdx) {
+          if (li.dataset.passed !== 'true') li.dataset.passed = 'true';
+        } else if ('passed' in li.dataset) {
+          delete li.dataset.passed;
+        }
+        if (idx === activeIdx) {
+          if (li.dataset.active !== 'true') li.dataset.active = 'true';
+        } else if ('active' in li.dataset) {
+          delete li.dataset.active;
+        }
+      });
+    } finally {
+      syncingSpine = false;
     }
-    links.forEach((a, idx) => {
-      const li = a.parentElement;
-      if (!li) return;
-      if (activeIdx >= 0 && idx < activeIdx) li.dataset.passed = 'true';
-      else delete li.dataset.passed;
-      if (idx === activeIdx) li.dataset.active = 'true';
-      else delete li.dataset.active;
-    });
   }
 
   function setActiveSection(secId, fromUser) {

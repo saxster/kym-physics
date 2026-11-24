@@ -13,7 +13,9 @@ export function explorerShell(name, { label, preview: previewSpec } = {}) {
     const chunk = mount.dataset.chunk || 'x_' + name;
     mount.querySelector('.noscript')?.remove();
     const btnLabel = label || `Open ${title}`;
-    const btn = el('button', { type: 'button', class: 'live-open explore-open', html: ICON + `<span>${btnLabel}</span>` });
+    const btn = el('button', { type: 'button', class: 'live-open explore-open' });
+    btn.innerHTML = ICON;
+    btn.append(el('span', {}, btnLabel));
     const msg = el('p', { class: 'live-note', role: 'status' });
     const stage = el('div', { class: 'explore-stage', hidden: true });
     let preview, dispose;
@@ -30,13 +32,11 @@ export function explorerShell(name, { label, preview: previewSpec } = {}) {
         el('figcaption', {}, 'A room. A street. A world. Begin with one metre and see what surrounds it.'));
       mount.append(preview);
     } else if (previewSpec && previewSpec.svg) {
-      preview = el('figure', {
-        class: 'explore-preview-card',
-        html:
-          (previewSpec.kicker ? `<div class="explore-preview-kicker">${previewSpec.kicker}</div>` : '') +
-          previewSpec.svg +
-          (previewSpec.caption ? `<figcaption>${previewSpec.caption}</figcaption>` : ''),
-      });
+      preview = el('figure', { class: 'explore-preview-card' });
+      if (previewSpec.kicker) preview.append(el('div', { class: 'explore-preview-kicker' }, previewSpec.kicker));
+      const svgWrap = el('div', { class: 'explore-preview-svg', html: previewSpec.svg });
+      preview.append(svgWrap);
+      if (previewSpec.caption) preview.append(el('figcaption', {}, previewSpec.caption));
       mount.append(preview);
     }
     mount.append(btn, msg, stage);

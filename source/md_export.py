@@ -29,9 +29,11 @@ def _strip_directives(src: str) -> str:
             if stripped:
                 lines.append(f'> {stripped}')
             continue
+        if stripped == '???':
+            continue
         lines.append(line)
     out = '\n'.join(lines)
-    out = re.sub(r'<[^>]+>', '', out)
+    out = re.sub(r'</?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?/?>', '', out)
     out = re.sub(r'\n{3,}', '\n\n', out)
     return out.strip()
 
