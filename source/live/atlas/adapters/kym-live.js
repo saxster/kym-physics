@@ -15,7 +15,7 @@
 //   - Automatic 2D Canvas paper-and-ink fallback when WebGL is disabled
 import { createStage, QUIRKS, DEFAULT_QUIRK, resolveQuirk, mountQuirkBar, mountMediumBar } from '../engine/stage.js';
 import { foilCard } from '../engine/prose.js';
-import { readTheme, srgbLuminance, deriveAccentTokens, applyAccentTokens } from '../engine/theme.js';
+import { readTheme, srgbLuminance, deriveAccentTokens, applyAccentTokens, observeThemeChanges } from '../engine/theme.js';
 
 const CSS = `
 .atlas-stage { position: relative; width: 100%; border-radius: 6px; overflow: hidden; background: var(--sheet); touch-action: pan-y; box-sizing: border-box; }
@@ -311,6 +311,11 @@ export function mountAtlas(stage, params, api, rawChapter, defaults = {}) {
         frameParts: true,
         labelTopInset: () => title.offsetHeight || 24,
         retainContext: true,
+        onContextLost: () => {
+          fallback2D = true;
+          badge.textContent = '2D Schematic View · WebGL context lost';
+          drawFallback(0, false);
+        },
       });
       S.clock = clock;
       S.hooks.onPointerDown = kick;
@@ -431,11 +436,11 @@ export function mountAtlas(stage, params, api, rawChapter, defaults = {}) {
   visibilityObs.observe(wrap);
   window.addEventListener('resize', kick, { passive: true });
 
-  const themeObs = new MutationObserver(() => {
+  const themeObs = observeThemeChanges(() => {
+    if (destroyed) return;
     build();
     draw(0, false);
   });
-  themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   // ---------- 1. Multi-Page Stepper Tabs ----------
   let pageButtons = [];
@@ -549,10 +554,11 @@ export function mountAtlas(stage, params, api, rawChapter, defaults = {}) {
         api._refresh?.();
       };
       inp.addEventListener('input', () => applyVal(inp.value));
+      inp.addEventListener('change', () => api._settled?.(cid, chapter.params));
       row.append(lab, inp, out);
       controlsEl.appendChild(row);
-      sliderInputs.set(cid, { input: inp, out, unit: c.unit, format: cfmt });
-      if (Array.isArray(api._sliders)) api._sliders.push({ label: c.label, input: inp, apply: applyVal });
+      sliderInputs.set(cid, { input: inp, out, unit: c.unit, format: cfmt, apply: applyVal });
+      if (Array.isArray(api._sliders)) api._sliders.push({ id: cid, key: cid, label: c.label, input: inp, row, apply: applyVal });
     }
   }
 
@@ -996,12 +1002,30 @@ export function mountAtlas(stage, params, api, rawChapter, defaults = {}) {
     applyMoment: typeof chapter.applyMoment === 'function'
       ? (id, opts = {}) => chapter.applyMoment(id, opts, { page, params: chapter.params, setPage })
       : null,
+    // Optional Nakama/Kym host persistence & multiplayer presence boundary
+    storage: api?.storage ? {
+      saveOutcome: data => api.storage.saveOutcome?.(chapter.id || chapter.moments?.lessonId || opts.lesson || chapter.title || 'atlas', data),
+      loadOutcome: () => api.storage.loadOutcome?.(chapter.id || chapter.moments?.lessonId || opts.lesson || chapter.title || 'atlas') ?? null,
+    } : null,
+    room: api?.room || null,
   };
   if (typeof window !== 'undefined') window.__lesson = lessonHandle;
 
   draw(0, false);
   return {
     setPage,
+    getPage: () => page,
+    getParams: () => ({ ...(chapter.params || {}) }),
+    setParams(overrides) {
+      if (!overrides || typeof overrides !== 'object') return;
+      for (const [k, v] of Object.entries(overrides)) {
+        const entry = sliderInputs.get(k);
+        if (entry?.apply) entry.apply(v);
+        else if (chapter.params && Number.isFinite(Number(v))) { chapter.params[k] = Number(v); kick(); }
+      }
+    },
+    storage: lessonHandle.storage,
+    room: lessonHandle.room,
     setMedium(m) {
       if (S?.setMedium) {
         S.setMedium(m);
