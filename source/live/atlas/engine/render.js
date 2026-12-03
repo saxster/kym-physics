@@ -6,8 +6,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { TONE, ATLAS_INKS, applyTheme } from './parts.js';
+import { TONE, ATLAS_INKS, applyTheme, isSharedMaterial } from './parts.js';
 import { stepSpring } from './motion.js';
+import { PRINT_MEDIUM_GLSL } from './shader_chunks.js';
 
 export const MEDIUMS = ['paper-ink', 'ciechanow', 'pencil-wash', 'moebius', 'risograph'];
 const MEDIUM_ID = Object.fromEntries(MEDIUMS.map((m, i) => [m, i]));
@@ -178,10 +179,11 @@ export function createAssemblyController(ASM = {}) {
       for (const m of meshesOf(g)) {
         if (m.userData.noCut) continue;
         const mat = ensureOwnMat(m);
+        if (m.userData._origSide === undefined) m.userData._origSide = mat.side;
         const isTrans = !!mat.transparent;
         mat.clipping = list.length > 0;
         mat.clippingPlanes = list.length ? list : null;
-        mat.side = list.length && !isTrans ? THREE.DoubleSide : THREE.FrontSide;
+        mat.side = list.length && !isTrans ? THREE.DoubleSide : m.userData._origSide;
         if (mat.uniforms?.uHasPoche) {
           const usePoche = list.length > 0 && !isTrans && (m.userData.poche ?? !!opts.poche);
           mat.uniforms.uHasPoche.value = usePoche ? 1 : 0;
@@ -375,10 +377,10 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
   let curQuirk = resolveQuirk(quirk);
   const isTransparent = Boolean(transparent || bg === 'transparent');
   const sheetHex = th ? th.sheet : (bg === 'transparent' ? '#fbfbfa' : bg);
-  const bgLinear = new THREE.Color(sheetHex).convertSRGBToLinear();
+  const clearColor = new THREE.Color(sheetHex).convertSRGBToLinear();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: isTransparent, premultipliedAlpha: true, preserveDrawingBuffer: true });
   renderer.resetState();
-  renderer.setClearColor(bgLinear, isTransparent ? 0 : 1);
+  renderer.setClearColor(clearColor, isTransparent ? 0 : 1);
   renderer.localClippingEnabled = true;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(fov, 1, near, far);
@@ -388,42 +390,47 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
   const nmats = new Map();
   const specIslandU = { value: 0 };
   const normalMat = (tonePlusId, clipPlanes = null) => {
-    const cKey = clipPlanes?.length ? clipPlanes.map(p => `${p.normal.x},${p.normal.y},${p.normal.z},${p.constant}`).join('|') : '';
-    const key = `${tonePlusId.toFixed(4)}:${cKey}`;
-    if (!nmats.has(key)) nmats.set(key, new THREE.ShaderMaterial({
-      clipping: !!clipPlanes?.length,
-      clippingPlanes: clipPlanes,
-      side: clipPlanes?.length ? THREE.DoubleSide : THREE.FrontSide,
-      uniforms: { uTone: { value: tonePlusId }, uSpecIsland: specIslandU },
-      vertexShader: `
-        #include <clipping_planes_pars_vertex>
-        varying vec3 vN; void main(){
-        vec3 n = normal;
-        #ifdef USE_INSTANCING
-          n = mat3(instanceMatrix) * n;
-        #endif
-        vN = normalize(normalMatrix * n);
-        #include <begin_vertex>
-        #include <project_vertex>
-        #include <clipping_planes_vertex>
-      }`,
-      fragmentShader: `
-        #include <clipping_planes_pars_fragment>
-        uniform float uTone; uniform float uSpecIsland; varying vec3 vN;
-        void main(){
-          #include <clipping_planes_fragment>
-          vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0);
-          vec3 outN = n * 0.5 + 0.5;
-          if (uSpecIsland > 0.5 && uTone > 0.3) {
-            vec3 lDir = normalize(vec3(0.52, 0.72, 0.45));
-            vec3 hVec = normalize(lDir + vec3(0.0, 0.0, 1.0));
-            float spec = pow(max(0.0, dot(n, hVec)), 420.0);
-            if (spec >= 0.25) outN = vec3(1.0);
-          }
-          gl_FragColor = vec4(outN, uTone);
+    const clipCount = clipPlanes?.length || 0;
+    const key = `${tonePlusId.toFixed(4)}:${clipCount}`;
+    let mat = nmats.get(key);
+    if (!mat) {
+      mat = new THREE.ShaderMaterial({
+        clipping: clipCount > 0,
+        clippingPlanes: clipCount ? clipPlanes : null,
+        side: clipCount > 0 ? THREE.DoubleSide : THREE.FrontSide,
+        uniforms: { uTone: { value: tonePlusId }, uSpecIsland: specIslandU },
+        vertexShader: `
+          #include <clipping_planes_pars_vertex>
+          varying vec3 vN; void main(){
+          vec3 n = normal;
+          #ifdef USE_INSTANCING
+            n = mat3(instanceMatrix) * n;
+          #endif
+          vN = normalize(normalMatrix * n);
+          #include <begin_vertex>
+          #include <project_vertex>
+          #include <clipping_planes_vertex>
         }`,
-    }));
-    return nmats.get(key);
+        fragmentShader: `
+          #include <clipping_planes_pars_fragment>
+          uniform float uTone; uniform float uSpecIsland; varying vec3 vN;
+          void main(){
+            #include <clipping_planes_fragment>
+            vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0);
+            vec3 outN = n * 0.5 + 0.5;
+            if (uSpecIsland > 0.5 && uTone > 0.3) {
+              vec3 lDir = normalize(vec3(0.52, 0.72, 0.45));
+              vec3 hVec = normalize(lDir + vec3(0.0, 0.0, 1.0));
+              float spec = pow(max(0.0, dot(n, hVec)), 420.0);
+              if (spec >= 0.25) outN = vec3(1.0);
+            }
+            gl_FragColor = vec4(outN, uTone);
+          }`,
+      });
+      nmats.set(key, mat);
+    }
+    mat.clippingPlanes = clipCount ? clipPlanes : null;
+    return mat;
   };
   // NearestFilter is critical so dpr=2 fractional pixel offsets never bilinearly average n.a across silhouettes!
   const normalRT = new THREE.WebGLRenderTarget(1, 1, {
@@ -451,6 +458,20 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
       uniform vec2 uRes; uniform float uPx, cameraNear, cameraFar, uMedium, uBoil, uQuirk, uTransparent;
       uniform vec3 uInk[5]; uniform vec3 uPaper;
       varying vec2 vUv;
+
+      ${PRINT_MEDIUM_GLSL}
+
+      vec3 linToSrgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
+      float washBoundary(vec2 uv) {
+        vec2 stepUv = (2.2 * uPx) / max(uRes, vec2(1.0));
+        float a0 = texture2D(tNormal, uv).a > 0.02 ? 1.0 : 0.0;
+        float diff = 0.0;
+        diff += abs(a0 - (texture2D(tNormal, uv + vec2(stepUv.x, 0.0)).a > 0.02 ? 1.0 : 0.0));
+        diff += abs(a0 - (texture2D(tNormal, uv - vec2(stepUv.x, 0.0)).a > 0.02 ? 1.0 : 0.0));
+        diff += abs(a0 - (texture2D(tNormal, uv + vec2(0.0, stepUv.y)).a > 0.02 ? 1.0 : 0.0));
+        diff += abs(a0 - (texture2D(tNormal, uv - vec2(0.0, stepUv.y)).a > 0.02 ? 1.0 : 0.0));
+        return clamp(diff * 0.5, 0.0, 1.0);
+      }
 
       float hash21(vec2 p) {
         vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -526,27 +547,33 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
         vec2 fp = vUv * uRes;
         vec4 nCenter = texture2D(tNormal, vUv);
         bool fg = nCenter.a > 0.02;
+        bool washed = nCenter.a > 1.5;
         float qScale = clamp(uQuirk * 2.0, 0.0, 2.0);
+        bool allowTooth = uQuirk > 0.12 && (fg || uTransparent < 0.5);
 
         if (uQuirk > 0.88) {
           // Quirk = 1.0 ('wild' / 'whacky' / 'over-the-top'): Mad Atelier maximalism combining
-          // animated stop-motion boil, Moebius comic cross-hatching, CMYK Risograph pop dots, and double-inked keylines.
+          // animated stop-motion boil, Moebius comic cross-hatching, cosine CMYK Risograph rosettes, and double-inked keylines.
           vec2 wildWob = wob(fp, uBoil + 2.3, 1.85);
           vec3 col = texture2D(tDiffuse, vUv).rgb;
-          if (fg) {
+          float tooth = atlasPaperTooth(fp, uPx);
+          if (fg && !washed) {
             vec2 washUv = clamp(vUv + vec2(3.1, -2.2) * uPx / uRes + wildWob, vec2(0.001), vec2(0.999));
-            col = mix(col, texture2D(tDiffuse, washUv).rgb, 0.55);
-            float cell = max(3.2, 4.2 * uPx);
-            vec4 cmyk = rgb2cmyk(col);
-            float dotPop = risoDot(vUv, 18.0, max(0.0, cmyk.x - 0.06), cell) * 0.22
-                         + risoDot(vUv, 72.0, max(0.0, cmyk.y - 0.06), cell) * 0.24;
-            col = clamp(col * (1.0 - dotPop), 0.0, 1.0);
+            col = mix(col, texture2D(tDiffuse, washUv).rgb, 0.52);
+            float cell = max(3.4, 4.4 * uPx);
+            vec4 cmyk = rgb2cmyk(linToSrgb(col));
+            vec2 rC = atlasRisoPlate(fp, uPx, 18.0, max(0.0, cmyk.x - 0.06), cell, vec2(0.45, -0.3), tooth);
+            vec2 rM = atlasRisoPlate(fp, uPx, 72.0, max(0.0, cmyk.y - 0.06), cell, vec2(-0.35, 0.4), tooth);
+            vec3 inkD = rC.x * vec3(1.15, 0.18, 0.08) + rM.x * vec3(0.08, 1.12, 0.32);
+            col = mix(col, atlasBeerLambert(max(col, vec3(0.02)), inkD * 0.42), 0.72);
             vec3 nView = normalize(nCenter.rgb * 2.0 - 1.0);
             float kDiff = max(0.0, dot(nView, normalize(vec3(0.52, 0.72, 0.45))));
             float lum = dot(col, vec3(0.2126, 0.7152, 0.0722)) + 0.48 * kDiff;
             vec2 hp = (vUv + wildWob) * uRes / max(1.0, uPx);
-            if (lum <= 0.74 && mod(hp.x + hp.y, 7.0) <= 1.15) col = mix(col, uInk[3], 0.58);
-            if (lum <= 0.48 && mod(hp.x - hp.y, 7.0) <= 1.15) col = mix(col, uInk[4], 0.72);
+            if (lum <= 0.74 && mod(hp.x + hp.y, 7.0) <= 1.15) col = mix(col, uInk[3], 0.58 * (0.75 + 0.25 * tooth));
+            if (lum <= 0.48 && mod(hp.x - hp.y, 7.0) <= 1.15) col = mix(col, uInk[4], 0.72 * (0.75 + 0.25 * tooth));
+          } else if (allowTooth && !fg) {
+            col = atlasPaperRelief(fp, uPx, col, 0.35, tooth, 0.0);
           }
           vec2 es1 = edgeSample(vUv + wildWob, 1.25);
           vec2 es2 = edgeSample(vUv - wildWob * 0.65, 0.9);
@@ -557,17 +584,33 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
         }
 
         if (uMedium > 1.5 && uMedium < 2.5) {
-          // Medium 2: 'pencil-wash' (thebuggeddev/electric-motor coloured-pencil + misregistered watercolour wash)
+          // Medium 2: 'pencil-wash' (cold-press paper tooth, graphite-on-tooth edge catch, Beer-Lambert watercolor wash & edge pooling)
           vec3 col = texture2D(tDiffuse, vUv).rgb;
+          float tooth = uQuirk > 0.12 ? atlasPaperTooth(fp, uPx) : 0.5;
+          float strands = uQuirk > 0.12 ? atlasPaperStrands(fp, uPx) : 0.0;
           if (fg) {
             vec2 washUv = clamp(vUv + vec2(2.4, -1.7) * qScale * uPx / uRes + wob(fp, uBoil + 1.7, 0.8 * qScale), vec2(0.001), vec2(0.999));
-            col = mix(col, texture2D(tDiffuse, washUv).rgb, clamp(0.72 * qScale, 0.0, 0.88));
-            float grain = (vnoise(fp / max(1.0, uPx * 2.2)) - 0.5) * 0.032 * qScale;
-            col = clamp(col + grain, 0.0, 1.0);
+            vec3 washCol = mix(col, texture2D(tDiffuse, washUv).rgb, clamp(0.68 * qScale, 0.0, 0.85));
+            if (!washed && uQuirk > 0.12) {
+              vec3 paperBase = max(uPaper, vec3(0.08));
+              vec3 ratio = clamp(washCol / paperBase, vec3(0.03), vec3(1.15));
+              vec3 optDensity = max(-log(ratio), vec3(0.0));
+              float valley = 1.0 + 0.16 * (0.5 - tooth) * qScale;
+              float rim = 1.0 + 0.22 * washBoundary(vUv) * qScale;
+              vec3 stockCol = atlasPaperRelief(fp, uPx, paperBase, 0.36 * qScale, tooth, strands);
+              vec3 pooled = atlasBeerLambert(stockCol, optDensity * valley * rim);
+              col = mix(washCol, pooled, clamp(0.55 * qScale, 0.0, 0.85));
+            } else {
+              col = washCol;
+            }
+          } else if (allowTooth) {
+            col = atlasPaperRelief(fp, uPx, col, 0.32 * qScale, tooth, strands);
           }
           vec2 es1 = edgeSample(vUv + wob(fp, uBoil, 1.35 * qScale), 1.05);
           vec2 es2 = edgeSample(vUv + wob(fp, uBoil + 3.3, 2.1 * qScale) + vec2(0.65, -0.45) * qScale * uPx / uRes, 0.8);
-          float press = mix(1.0, 0.72 + 0.36 * vnoise(fp / max(1.0, uPx * 36.0) + uBoil), clamp(qScale, 0.0, 1.0));
+          float handPress = 0.82 + 0.24 * vnoise(fp / max(1.0, uPx * 36.0) + uBoil);
+          float toothCatch = smoothstep(0.14, 0.74, tooth + 0.28);
+          float press = mix(1.0, handPress * toothCatch, clamp(qScale, 0.0, 1.0));
           float e = clamp(max(es1.x, es2.x * 0.58 * clamp(qScale, 0.0, 1.0)) * press, 0.0, 1.0);
           float tone = es1.x >= es2.x * 0.58 ? es1.y : es2.y;
           gl_FragColor = composeOut(applyWash(col, nCenter.a), ink(tone), e * 0.92, fg);
@@ -595,20 +638,32 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
         }
 
         if (uMedium > 3.5) {
-          // Medium 4: 'risograph' (rotated-grid CMYK cell-center halftone screen under crisp keyline ink)
+          // Medium 4: 'risograph' (calibrated rotated cosine CMYK halftone rosette + subtractive Beer-Lambert overprint + plate misregistration)
           vec3 col = texture2D(tDiffuse, vUv).rgb;
-          if (fg) {
-            float cell = max(3.0, 3.8 * uPx);
-            float cC = max(0.0, rgb2cmyk(texture2D(tDiffuse, cellCenterUV(vUv, 15.0, cell)).rgb).x - 0.08);
-            float cM = max(0.0, rgb2cmyk(texture2D(tDiffuse, cellCenterUV(vUv, 75.0, cell)).rgb).y - 0.08);
-            float cY = max(0.0, rgb2cmyk(texture2D(tDiffuse, cellCenterUV(vUv, 0.0, cell)).rgb).z - 0.08);
-            float cK = max(0.0, rgb2cmyk(texture2D(tDiffuse, cellCenterUV(vUv, 45.0, cell)).rgb).w - 0.16);
-            vec3 paper = vec3(0.968, 0.952, 0.912);
-            paper.r *= (1.0 - 0.86 * risoDot(vUv, 15.0, cC, cell));
-            paper.g *= (1.0 - 0.84 * risoDot(vUv, 75.0, cM, cell));
-            paper.b *= (1.0 - 0.86 * risoDot(vUv, 0.0, cY, cell));
-            paper *= (1.0 - 0.78 * risoDot(vUv, 45.0, cK, cell));
-            col = mix(col, paper, 0.58);
+          float tooth = uQuirk > 0.12 ? atlasPaperTooth(fp, uPx) : 0.5;
+          if (fg && !washed) {
+            float cell = max(3.2, 4.0 * uPx);
+            float reg = uQuirk > 0.12 ? 0.42 * clamp(qScale, 0.0, 1.5) : 0.0;
+            float cC = max(0.0, rgb2cmyk(linToSrgb(texture2D(tDiffuse, cellCenterUV(vUv, 15.0, cell)).rgb)).x - 0.06);
+            float cM = max(0.0, rgb2cmyk(linToSrgb(texture2D(tDiffuse, cellCenterUV(vUv, 75.0, cell)).rgb)).y - 0.06);
+            float cY = max(0.0, rgb2cmyk(linToSrgb(texture2D(tDiffuse, cellCenterUV(vUv, 0.0, cell)).rgb)).z - 0.06);
+            float cK = max(0.0, rgb2cmyk(linToSrgb(texture2D(tDiffuse, cellCenterUV(vUv, 45.0, cell)).rgb)).w - 0.14);
+            vec2 pC = atlasRisoPlate(fp, uPx, 15.0, cC, cell, vec2(reg, -0.5 * reg), tooth);
+            vec2 pM = atlasRisoPlate(fp, uPx, 75.0, cM, cell, vec2(-0.6 * reg, 0.7 * reg), tooth);
+            vec2 pY = atlasRisoPlate(fp, uPx, 0.0, cY, cell, vec2(0.5 * reg, 0.5 * reg), tooth);
+            vec2 pK = atlasRisoPlate(fp, uPx, 45.0, cK, cell, vec2(-0.3 * reg, -0.3 * reg), tooth);
+            vec3 density = pC.x * vec3(1.85, 0.36, 0.18)
+                         + pM.x * vec3(0.14, 1.80, 0.78)
+                         + pY.x * vec3(0.04, 0.16, 1.95)
+                         + pK.x * vec3(1.55, 1.52, 1.44);
+            float ridge = 0.08 * (pC.y + pM.y + pY.y + pK.y);
+            vec3 stockPaper = uQuirk > 0.12
+              ? atlasPaperRelief(fp, uPx, max(uPaper, vec3(0.05)), 0.25, tooth, 0.0)
+              : max(uPaper, vec3(0.05));
+            vec3 printed = atlasBeerLambert(stockPaper, density + vec3(ridge));
+            col = mix(col, printed, 0.62);
+          } else if (allowTooth && !fg) {
+            col = atlasPaperRelief(fp, uPx, col, 0.24, tooth, 0.0);
           }
           vec2 es = edgeSample(vUv + wob(fp, uBoil, 0.45 * max(0.0, qScale - 0.5)), 1.0);
           gl_FragColor = composeOut(applyWash(col, nCenter.a), ink(es.y), es.x * 0.96, fg);
@@ -617,6 +672,10 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
 
         // Medium 0 ('paper-ink') & Medium 1 ('ciechanow' self-hue CAD edges)
         vec3 base = texture2D(tDiffuse, vUv).rgb;
+        if (allowTooth && uMedium < 0.5) {
+          float tooth = atlasPaperTooth(fp, uPx);
+          base = atlasPaperRelief(fp, uPx, base, 0.20 * uQuirk, tooth, 0.0);
+        }
         vec2 subWob = uQuirk > 0.12 ? wob(fp, uBoil, 0.45 * uQuirk) : vec2(0.0);
         vec2 es = edgeSample(vUv + subWob, 1.0);
         vec3 edgeCol = ink(es.y);
@@ -653,7 +712,8 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
     curMedium = mName;
     if (!th) {
       const mHex = MEDIUM_BG[mName] || sheetHex;
-      renderer.setClearColor(new THREE.Color(mHex).convertSRGBToLinear(), isTransparent ? 0 : 1);
+      clearColor.set(mHex).convertSRGBToLinear();
+      renderer.setClearColor(clearColor, isTransparent ? 0 : 1);
       edges.uniforms.uPaper.value.set(mHex);
     }
     const id = MEDIUM_ID[mName] ?? 0;
@@ -685,14 +745,16 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
   const setDprCap = c => { dprCap = c; resize(...size); };
   function resize(w, h) {
     renderEpoch++;
-    size = [w, h];
+    const rw = Math.max(1, Math.round(Number(w) || 1));
+    const rh = Math.max(1, Math.round(Number(h) || 1));
+    size = [rw, rh];
     const dpr = Math.min(devicePixelRatio || 1, dprCap);
-    renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
-    composer.setPixelRatio(dpr); composer.setSize(w, h);
-    normalRT.setSize(w * dpr, h * dpr);
-    edges.uniforms.uRes.value.set(w * dpr, h * dpr);
+    renderer.setPixelRatio(dpr); renderer.setSize(rw, rh, false);
+    composer.setPixelRatio(dpr); composer.setSize(rw, rh);
+    normalRT.setSize(rw * dpr, rh * dpr);
+    edges.uniforms.uRes.value.set(rw * dpr, rh * dpr);
     edges.uniforms.uPx.value = Math.max(1, dpr * 0.75);
-    camera.aspect = w / h; camera.updateProjectionMatrix();
+    camera.aspect = rw / rh; camera.updateProjectionMatrix();
   }
 
   const handleContextLost = e => {
@@ -720,8 +782,8 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
       if (!frameDiff.shouldDraw(fullSig)) return false;
     }
     scene.traverse(o => {
-      if (o.isMesh && o.material.uniforms && o.material.uniforms.uLit && !o.onBeforeRender.__lit) {
-        o.onBeforeRender = (r, s, c, g, mat) => { if (mat.uniforms && mat.uniforms.uLit) { mat.uniforms.uLit.value = o.userData.lit || 0; mat.uniformsNeedUpdate = true; } };
+      if (o.isMesh && o.material?.uniforms?.uLit && !o.onBeforeRender.__lit) {
+        o.onBeforeRender = (r, s, c, g, mat) => { if (mat?.uniforms?.uLit) { mat.uniforms.uLit.value = o.userData.lit || 0; mat.uniformsNeedUpdate = true; } };
         o.onBeforeRender.__lit = true;
       }
       if (curMedium === 'ciechanow' && o.isMesh && o.material?.uniforms?.uHeadlight) {
@@ -738,7 +800,13 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
         swap.push([o, o.material]);
         const customN = o.userData?.normalMat;
         if (customN) {
+          const clipPlanes = o.material?.clippingPlanes;
+          const clipCount = clipPlanes?.length || 0;
+          customN.clipping = clipCount > 0;
+          customN.clippingPlanes = clipCount ? clipPlanes : null;
+          customN.side = clipCount > 0 ? THREE.DoubleSide : (o.material?.side ?? THREE.FrontSide);
           if (customN.uniforms?.uTone) customN.uniforms.uTone.value = t;
+          if (customN.uniforms?.uSpecIsland) customN.uniforms.uSpecIsland.value = specIslandU.value;
           o.material = customN;
         } else {
           o.material = normalMat(t, o.material?.clippingPlanes);
@@ -749,7 +817,8 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
     const activeHex = !th ? (MEDIUM_BG[curMedium] || sheetHex) : sheetHex;
-    renderer.setClearColor(new THREE.Color(activeHex).convertSRGBToLinear(), isTransparent ? 0 : 1);
+    clearColor.set(activeHex).convertSRGBToLinear();
+    renderer.setClearColor(clearColor, isTransparent ? 0 : 1);
     for (const [o, m] of swap) { if (m) o.material = m; else o.visible = true; }
     composer.render();
     if (fullSig) frameDiff.markDrawn(fullSig);
@@ -768,6 +837,7 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
   const PAD = 24, corner = new THREE.Vector3(), bb = new THREE.Box3();
   const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
   function pick(x, y, w, h, exclude = []) {
+    if (!w || !h || w <= 0 || h <= 0) return null;
     ndc.set((x / w) * 2 - 1, -(y / h) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     const groups = Object.entries(ASM).filter(([k, g]) => !exclude.includes(k) && shown(g) && !g.userData.noPick);
@@ -824,14 +894,27 @@ export function createEngine(canvas, { fov = 18, near = 0.1, far = 400, bg = '#f
   function dispose() {
     canvas?.removeEventListener?.('webglcontextlost', handleContextLost, false);
     canvas?.removeEventListener?.('webglcontextrestored', handleContextRestored, false);
+    const disposedMats = new Set();
     scene.traverse(o => {
       if (o.isInstancedMesh) o.dispose();
       if (o.geometry) o.geometry.dispose();
-      if (o.userData?.normalMat) o.userData.normalMat.dispose();
+      if (o.userData?.normalMat && !disposedMats.has(o.userData.normalMat)) {
+        disposedMats.add(o.userData.normalMat);
+        o.userData.normalMat.dispose();
+      }
+      if (o.userData?._canvasTex) o.userData._canvasTex.dispose?.();
+      if (typeof o.userData?._dispose === 'function') o.userData._dispose();
       const m = o.material;
-      if (m) (Array.isArray(m) ? m : [m]).forEach(x => x.dispose());
+      if (m) (Array.isArray(m) ? m : [m]).forEach(x => {
+        if (!x || disposedMats.has(x) || isSharedMaterial(x)) return;
+        disposedMats.add(x);
+        x.map?.dispose?.();
+        x.dispose?.();
+      });
     });
     for (const m of nmats.values()) m.dispose();
+    nmats.clear();
+    normalRT.depthTexture?.dispose?.();
     normalRT.dispose(); colorRT.dispose(); composer.dispose?.();
     renderer.setRenderTarget(null); renderer.dispose();
     if (!retainContext && !renderer.getContext().isContextLost()) renderer.forceContextLoss();
