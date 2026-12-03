@@ -226,6 +226,12 @@
       "widgets": [
         "atlas_ch00",
         "shadow"
+      ],
+      "boardIds": [
+        "phys00-eratosthenes",
+        "phys00-powers10",
+        "phys00-scale-trap",
+        "phys00-precision-trap"
       ]
     },
     {
@@ -431,6 +437,12 @@
         "atlas_ch01",
         "graphwalk",
         "videotrack"
+      ],
+      "boardIds": [
+        "phys01-vt-graph",
+        "phys01-relative-trains",
+        "phys01-top-throw-trap",
+        "phys01-graph-path-trap"
       ]
     },
     {
@@ -649,6 +661,10 @@
       "widgets": [
         "atlas_ch02",
         "ramp"
+      ],
+      "boardIds": [
+        "phys02-friction-balance",
+        "phys02-spacecraft-trap"
       ]
     },
     {
@@ -864,6 +880,12 @@
         "atlas_ch03",
         "atwood",
         "momentum_carts"
+      ],
+      "boardIds": [
+        "phys03-fma-net",
+        "phys03-momentum-rocket",
+        "phys03-pairs-trap",
+        "phys03-table-trap"
       ]
     },
     {
@@ -1077,6 +1099,11 @@
         "airfall",
         "projectile",
         "whirl"
+      ],
+      "boardIds": [
+        "phys04-projectile-split",
+        "phys04-heavy-fall-trap",
+        "phys04-centrifugal-trap"
       ]
     },
     {
@@ -1309,6 +1336,11 @@
         "atlas_ch05",
         "cannon3d",
         "freefall"
+      ],
+      "boardIds": [
+        "phys05-inverse-square",
+        "phys05-newton-cannon",
+        "phys05-space-gravity-trap"
       ]
     },
     {
@@ -1526,6 +1558,12 @@
         "atlas_ch06",
         "pressuretank",
         "buoyancy"
+      ],
+      "boardIds": [
+        "phys06-pressure-depth",
+        "phys06-buoyancy-hull",
+        "phys06-suction-trap",
+        "phys06-dam-volume-trap"
       ]
     },
     {
@@ -1759,6 +1797,12 @@
         "energystores",
         "atlas_ch07",
         "energytrack"
+      ],
+      "boardIds": [
+        "phys07-ke-speed",
+        "phys07-energy-sankey",
+        "phys07-kwh-trap",
+        "phys07-work-hold-trap"
       ]
     },
     {
@@ -2016,6 +2060,11 @@
       "widgets": [
         "atlas_ch08",
         "conduction"
+      ],
+      "boardIds": [
+        "phys08-heating-curve",
+        "phys08-metal-cold-trap",
+        "phys08-sweater-trap"
       ]
     },
     {
@@ -2065,7 +2114,7 @@
         {
           "id": "ch09-s08",
           "heading": "The echo off the building",
-          "excerpt": ":::case The echo off the building\nA hot afternoon, 30 °C. You stand in the compound facing the building across the open ground and clap once, hard. The clap comes back to you from the wall. Your cousin says the wall \"makes a new sound\" when the clap hits it. You set the phyphox app's acoustic stopwatch going and clap again. It reads 0.29 s between the clap and its return.\n\nTwo questions. How far away is the wall? And is the echo a new sound?\n???\n**Distance.** The sound went to the wall and came back, so it travelled twice the distance in 0.29 s. At 30 °C sound travels at about 349 m/s, so the round trip is 349 × 0.29 ≈ 101 m, and the wall is about 50 m away.\n\n**Not a new sound.** The compressions you made with your hands ran to the wall, pushed on it, and were pushed back: the same pattern of pushes, turned around. The wall adds nothing of its own, which is why an echo repeats what you said and never says anything else.\n:::\n\n:::next\nEvery wave in this chapter needed something to wave: water, a string, the air. Take the air away and the bell in the jar goes silent. Yet sunlight crosses 150 million kilometres of emptiness to reach Marine Drive, and the light of the stars crosses far "
+          "excerpt": ":::case The echo off the building\nA hot afternoon, 30 °C. You stand in the compound facing the building across the open ground and clap once, hard. The clap comes back to you from the wall. Your cousin says the wall \"makes a new sound\" when the clap hits it. You set the phyphox app's acoustic stopwatch going and clap again. It reads 0.29 s between the clap and its return.\n\nTwo questions. How far away is the wall? And is the echo a new sound?\n???\n**Distance.** The sound went to the wall and came back, so it travelled twice the distance in 0.29 s. At 30 °C sound travels at about 349 m/s, so the round trip is 349 × 0.29 ≈ 101 m, and the wall is about 50 m away.\n\n**Not a new sound.** The compressions you made with your hands ran to the wall, pushed on it, and were pushed back: the same pattern of pushes, turned around. The wall adds nothing of its own, which is why an echo repeats what you said and never says anything else.\n:::\n\n\n:::board phys09-wave-speed vol=3 variant=full\n\n:::board phys09-pendulum-mass-trap vol=3 variant=micro\n\n:::next\nEvery wave in this chapter needed something to wave: water, a string, the air. Take the air away and the bell in the jar goes silent. Yet sunlight cr"
         }
       ],
       "callouts": [
@@ -2296,6 +2345,12 @@
         "scope",
         "harmonics",
         "doppler"
+      ],
+      "boardIds": [
+        "phys09-wave-speed",
+        "phys09-doppler",
+        "phys09-pendulum-mass-trap",
+        "phys09-wave-water-trap"
       ]
     },
     {
@@ -2531,6 +2586,11 @@
         "mirror",
         "refraction",
         "eye3d"
+      ],
+      "boardIds": [
+        "phys10-mirror-ray",
+        "phys10-refraction-coin",
+        "phys10-extramission-trap"
       ]
     },
     {
@@ -2766,6 +2826,11 @@
         "colourmix",
         "skycolour",
         "interference"
+      ],
+      "boardIds": [
+        "phys11-prism-colour",
+        "phys11-rayleigh-sky",
+        "phys11-prism-adds-trap"
       ]
     },
     {
@@ -2997,6 +3062,11 @@
         "atlas_ch12",
         "circuit",
         "seriesparallel"
+      ],
+      "boardIds": [
+        "phys12-ohms-law",
+        "phys12-series-parallel",
+        "phys12-current-used-trap"
       ]
     },
     {
@@ -3230,6 +3300,10 @@
         "magnetometer",
         "field3d",
         "induction"
+      ],
+      "boardIds": [
+        "phys13-induction-lenz",
+        "phys13-static-magnet-trap"
       ]
     },
     {
@@ -3460,6 +3534,12 @@
         "seasons",
         "phases",
         "tides"
+      ],
+      "boardIds": [
+        "phys14-seasons-tilt",
+        "phys14-double-tide",
+        "phys14-summer-close-trap",
+        "phys14-moon-shadow-trap"
       ]
     },
     {
@@ -3748,6 +3828,11 @@
         "atlas_ch15",
         "parallax",
         "expansion"
+      ],
+      "boardIds": [
+        "phys15-photoelectric",
+        "phys15-half-life",
+        "phys15-irradiated-trap"
       ]
     }
   ],

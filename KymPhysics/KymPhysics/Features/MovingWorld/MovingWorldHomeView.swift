@@ -3,6 +3,7 @@ import WebKit
 
 struct MovingWorldHomeView: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.standardTheme) private var theme
     @State private var readerMode: String = "beats" // "beats" | "native" | "web" | "stories"
     @State private var revealedCallouts: Set<String> = []
     @State private var storyFilter: String = "all"   // "all" | "portrait" | "topic"
@@ -10,6 +11,24 @@ struct MovingWorldHomeView: View {
     @State private var resolvedDebateChapters: Set<Int> = []
     @State private var beatPredictionDraft: String = ""
     @State private var audioNarrator = ChapterAudioNarrator()
+    @State private var chapterScopeFilter: String = "all" // "all" | "spine" | "beyond"
+    @State private var showReviewGuide: Bool = false
+    @State private var activeStageID: String = "read"
+
+    private var scopedChapters: [MovingWorldChapter] {
+        switch chapterScopeFilter {
+        case "spine":
+            return store.pack.chapters.filter { PhysicsBoardsCatalog.cambridgeSpineChapters.contains($0.number) }
+        case "beyond":
+            return store.pack.chapters.filter { !PhysicsBoardsCatalog.cambridgeSpineChapters.contains($0.number) }
+        default:
+            return store.pack.chapters
+        }
+    }
+
+    private var activeChapterBoards: [BookKitBoardDescriptor] {
+        PhysicsBoardsCatalog.shared.boards(forChapter: activeChapter.number)
+    }
 
     private var activeChapter: MovingWorldChapter {
         store.pack.chapters.first(where: { $0.number == store.activeMovingWorldChapter })
@@ -35,6 +54,7 @@ struct MovingWorldHomeView: View {
     }
 
     var body: some View {
+        ScrollViewReader { scrollProxy in
         JournalReaderPage(
             eyebrow: AppRoom.movingWorld.title,
             title: "The Moving World · Ch \(activeChapter.number): \(activeChapter.title)",
@@ -87,21 +107,95 @@ struct MovingWorldHomeView: View {
                     .buttonStyle(.bordered)
                     .tint(Color.kymaiaPrimary)
 
+                    Button {
+                        showReviewGuide = true
+                    } label: {
+                        Label("Review guide", systemImage: "doc.text.magnifyingglass")
+                            .standardType(.labelMd)
+                    }
+                    .buttonStyle(BookKitHairlineButtonStyle())
+
                     StandardThemeMenu()
                 }
             }
         ) {
             ChapterExplainerMiniBar()
 
-            // 1. 16-Chapter Strip across 4 Volumes
+            // Continue where you left off + Curated Wonder Showcase Strip
+            BookKitPaperCard {
+                HStack(alignment: .center, spacing: StandardSpacing.sm) {
+                    VStack(alignment: .leading, spacing: StandardSpacing.xxs) {
+                        Text("CONTINUE WHERE YOU LEFT OFF")
+                            .standardType(.labelSm)
+                            .tracking(1.0)
+                            .foregroundStyle(theme.bookKitPalette.eyebrowColor)
+                        Text("Ch \(activeChapter.number) · \(activeChapter.title)")
+                            .standardType(.headlineSm)
+                            .foregroundStyle(theme.ink)
+                    }
+                    Spacer(minLength: StandardSpacing.sm)
+                    Button("Review guide") {
+                        showReviewGuide = true
+                    }
+                    .buttonStyle(BookKitHairlineButtonStyle())
+                }
+            }
+
+            BookKitWonderShowcaseStrip(
+                kicker: "WONDER SHOWCASE · INTERACTIVE PHYSICS LABS",
+                subtitle: "Jump straight into a live model across Volumes I–IV.",
+                vignettes: PhysicsBoardsCatalog.wonderVignettes
+            ) { vignette in
+                store.activeMovingWorldChapter = vignette.chapterNumber
+                if !vignette.widgetId.isEmpty {
+                    store.activeWidgetId = vignette.widgetId
+                    store.selectedRoom = .labsExplorers
+                }
+            }
+
+            // Scope filter (All 16 | Cambridge 8 Spine | Beyond School) + Chapter Strip
+            FlowLayout(spacing: StandardSpacing.xs) {
+                StandardFilterChip("All 16", isSelected: chapterScopeFilter == "all") { chapterScopeFilter = "all" }
+                StandardFilterChip("Cambridge 8 Spine", isSelected: chapterScopeFilter == "spine") { chapterScopeFilter = "spine" }
+                StandardFilterChip("Beyond School", isSelected: chapterScopeFilter == "beyond") { chapterScopeFilter = "beyond" }
+            }
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Spacing.xs) {
-                    ForEach(store.pack.chapters) { ch in
+                    ForEach(scopedChapters) { ch in
                         StandardFilterChip("Ch \(ch.number) · \(ch.title)", isSelected: store.activeMovingWorldChapter == ch.number) {
                             store.activeMovingWorldChapter = ch.number
                             activeBeatIndex = 0
                             beatPredictionDraft = ""
                         }
+                    }
+                }
+            }
+
+            BookKitScrollStageBar(
+                stages: [
+                    BookKitScrollStageItem(id: "read", title: "1. Read"),
+                    BookKitScrollStageItem(id: "boards", title: "2. Boards (\(activeChapterBoards.count))"),
+                    BookKitScrollStageItem(id: "try", title: "3. Labs"),
+                    BookKitScrollStageItem(id: "pulse", title: "4. Pulse"),
+                ],
+                activeStage: activeStageID
+            ) { next in
+                activeStageID = next
+                if next == "try", let firstW = store.pack.widgets.first(where: { $0.chapter == activeChapter.number }) {
+                    store.activeWidgetId = firstW.id
+                    store.selectedRoom = .labsExplorers
+                    return
+                }
+                if next == "boards" || next == "pulse" {
+                    readerMode = "native"
+                } else if next == "read", readerMode == "stories" || readerMode == "web" {
+                    readerMode = "native"
+                }
+                let targetId = "stage-\(next)"
+                DispatchQueue.main.async {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        scrollProxy.scrollTo(targetId, anchor: .top)
                     }
                 }
             }
@@ -433,9 +527,11 @@ struct MovingWorldHomeView: View {
                                         .foregroundStyle(Color.kymaiaInk)
                                 }
                             }
+                            .id(sec.id)
                         }
                     }
                 }
+                .id("stage-read")
 
                 // Interactive Callouts (:::predict, :::check, :::careful, :::school, :::five, :::try)
                 if !activeChapter.callouts.isEmpty {
@@ -489,7 +585,48 @@ struct MovingWorldHomeView: View {
                         }
                     }
                 }
+                // Interactive Byrne Worked-Example & Misconception Boards for Active Chapter
+                if !activeChapterBoards.isEmpty {
+                    JournalSection(
+                        title: "Interactive Byrne Physics Boards · Chapter \(activeChapter.number)",
+                        subtitle: "Play step-by-step worked derivations, test predictions, or expose common misconceptions offline"
+                    ) {
+                        VStack(spacing: StandardSpacing.md) {
+                            ForEach(activeChapterBoards) { board in
+                                BookKitPaperCard {
+                                    BookKitBoardDisclosure(
+                                        board: board,
+                                        boardsRootURL: PhysicsBoardsCatalog.boardsRootURL,
+                                        chapterInvariant: activeChapter.intuitionToFormula.ahaInvariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    .id("stage-boards")
+                }
+
+                // Chapter-End Confidence Pulse (Zero-Migration UserDefaults)
+                BookKitChapterPulsePills(
+                    chapterNumber: activeChapter.number,
+                    store: PhysicsBoardsCatalog.pulseStore,
+                    prompt: "How did Chapter \(activeChapter.number) (\(activeChapter.title)) feel?"
+                )
+                .id("stage-pulse")
             }
+        }
+        .sheet(isPresented: $showReviewGuide) {
+            BookKitChapterReviewGuideSheet(
+                data: PhysicsBoardsCatalog.reviewGuideData(for: activeChapter)
+            ) { anchorId in
+                readerMode = "native"
+                DispatchQueue.main.async {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        scrollProxy.scrollTo(anchorId, anchor: .top)
+                    }
+                }
+            }
+        }
         }
     }
 }

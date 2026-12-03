@@ -194,7 +194,7 @@ mark.term {
 .volume li a { text-decoration: none; font-weight: 700; }
 
 /* ------------------------------------------------------------------ chapter opener */
-.chapter { padding-top: 7rem; }
+.chapter { padding-top: 7rem; content-visibility: auto; contain-intrinsic-size: auto 1200px; }
 .opener { position: relative; margin-bottom: 3rem; }
 .opener .cn {
   font-weight: 300; font-size: clamp(7rem, 17vw, 11.5rem); line-height: .78; letter-spacing: -.04em;
@@ -736,6 +736,7 @@ figure > .live-note { font-family: var(--sans); }
 .live-vbar select.live-ctl { appearance: auto; padding-right: .6rem; }
 
 @media print {
+  .chapter { content-visibility: visible; }
   .pred-opt { border: 0; padding: 0; min-height: 0; }
   .pred-you, .pred-reveal .lj-link, .explore-mount { display: none !important; }
   .pred-reveal[hidden] { display: block !important; }

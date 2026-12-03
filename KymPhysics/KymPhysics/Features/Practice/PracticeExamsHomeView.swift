@@ -311,9 +311,31 @@ private struct WolframQuantitativeDrillsSection: View {
                                 .buttonStyle(.bordered)
                             }
 
+                            BookKitTypingHintsBar(subject: .physics, expectedText: "\(Int(tpl.expectedValue)) \(tpl.expectedUnit) \(tpl.formulaDisplay)")
+
+                            if let exampleBoard = PhysicsBoardsCatalog.shared.flagshipBoard(forChapter: tpl.chapter, kind: .example) {
+                                BookKitBoardDisclosure(
+                                    board: exampleBoard,
+                                    boardsRootURL: PhysicsBoardsCatalog.boardsRootURL,
+                                    customOpenLabel: "Play worked board",
+                                    chapterInvariant: tpl.ahaInvariantStep,
+                                    onAssisted: { _ in
+                                        revealedSolutions.insert(tpl.id)
+                                    }
+                                )
+                            }
+
                             if let res = results[tpl.id] {
                                 if let trap = res.matchedTrap {
                                     PhysicsBuggyRuleTrapBanner(trap: trap)
+                                    if let trapBoard = PhysicsBoardsCatalog.shared.mistakeBoard(forId: trap.id, chapterNumber: tpl.chapter) {
+                                        BookKitBoardDisclosure(
+                                            board: trapBoard,
+                                            boardsRootURL: PhysicsBoardsCatalog.boardsRootURL,
+                                            customOpenLabel: "See why this rule breaks",
+                                            chapterInvariant: tpl.ahaInvariantStep
+                                        )
+                                    }
                                 } else {
                                     Text(res.feedback)
                                         .font(.kymaiaCallout.weight(.semibold))

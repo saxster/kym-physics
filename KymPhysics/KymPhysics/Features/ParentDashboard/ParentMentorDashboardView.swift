@@ -53,6 +53,16 @@ enum ParentMentorReportGenerator {
             }
         }
 
+        let fuzzyChapters = PhysicsBoardsCatalog.pulseStore.stillFuzzyChapterNumbers(in: store.pack.chapters.map(\.number))
+        if !fuzzyChapters.isEmpty {
+            lines.append("")
+            lines.append("## 4. Chapters Marked 'Still Fuzzy' by Learner")
+            for chNum in fuzzyChapters {
+                let title = store.pack.chapters.first(where: { $0.number == chNum })?.title ?? "Chapter \(chNum)"
+                lines.append("- **Chapter \(chNum): \(title)** — flagged for gentle follow-up review.")
+            }
+        }
+
         return lines.joined(separator: "\n")
     }
 
@@ -79,6 +89,7 @@ enum ParentMentorReportGenerator {
 /// Dedicated Dad / Mentor Lens separating Independent Proofs from Assisted Practice across Units 3, 6, and 9.
 struct ParentMentorDashboardView: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.standardTheme) private var theme
     @State private var selectedOverridePersona: PhysicsMentorPersona = .feynman
     @State private var selectedToneOverride: String = "warm"
     @State private var selectedPacingOverride: String = "learner-led"
@@ -161,6 +172,26 @@ struct ParentMentorDashboardView: View {
                         detail: "\(store.widgetStamps.count) labs · \(store.diagramAttempts.count) sketches",
                         symbol: "pencil.and.ruler.fill"
                     )
+                }
+
+                let fuzzyChapters = PhysicsBoardsCatalog.pulseStore.stillFuzzyChapterNumbers(in: store.pack.chapters.map(\.number))
+                if !fuzzyChapters.isEmpty {
+                    BookKitPaperCard {
+                        Text("CHAPTERS MARKED STILL FUZZY")
+                            .standardType(.labelSm)
+                            .tracking(1.0)
+                            .foregroundStyle(theme.bookKitPalette.eyebrowColor)
+                        FlowLayout(spacing: StandardSpacing.xs) {
+                            ForEach(fuzzyChapters, id: \.self) { chNum in
+                                let title = store.pack.chapters.first(where: { $0.number == chNum })?.title ?? "Ch \(chNum)"
+                                Button("Ch \(chNum) · \(title)") {
+                                    store.activeMovingWorldChapter = chNum
+                                    store.selectedRoom = .movingWorld
+                                }
+                                .buttonStyle(BookKitHairlineButtonStyle())
+                            }
+                        }
+                    }
                 }
             }
 

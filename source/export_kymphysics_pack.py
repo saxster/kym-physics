@@ -140,6 +140,17 @@ def parse_chapters():
             if w_id and w_id not in widgets:
                 widgets.append(w_id)
 
+        boards_manifest_path = SOURCE_DIR / "live" / "atlas" / "physics" / "boards" / "manifest.json"
+        if not boards_manifest_path.exists():
+            boards_manifest_path = BOOK_BUNDLE_DIR / "boards" / "manifest.json"
+        board_ids = []
+        if boards_manifest_path.exists():
+            try:
+                manifest_data = json.loads(boards_manifest_path.read_text(encoding="utf-8"))
+                board_ids = [b["id"] for b in manifest_data.get("boards", []) if b.get("chapter") == ch_num]
+            except Exception:
+                board_ids = []
+
         vol_num = volume_for_chapter(ch_num)
         hook_summary = sections[0]["markdown"].strip().split("\n\n")[0][:360] if sections else default_sub
         chapters.append({
@@ -161,6 +172,7 @@ def parse_chapters():
             "callouts": callouts,
             "keyTerms": terms[:24],
             "widgets": widgets,
+            "boardIds": board_ids,
         })
     return chapters
 
@@ -3132,6 +3144,15 @@ def bundle_moving_world_book():
         src_dir = src_root / folder
         if src_dir.exists():
             shutil.copytree(src_dir, BOOK_BUNDLE_DIR / folder)
+
+    # Copy pure offline Physics Byrne boards (zero checks.mjs, zero duplicate engine files)
+    boards_src = SOURCE_DIR / "live" / "atlas" / "physics" / "boards"
+    if boards_src.exists():
+        boards_dest = BOOK_BUNDLE_DIR / "boards"
+        boards_dest.mkdir(parents=True, exist_ok=True)
+        for item in sorted(boards_src.iterdir()):
+            if item.is_file() and item.suffix in (".js", ".json") and item.name not in ("checks.mjs", "embed.html"):
+                shutil.copy2(item, boards_dest / item.name)
 
 
 def main():

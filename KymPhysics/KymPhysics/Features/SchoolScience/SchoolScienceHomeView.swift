@@ -541,6 +541,20 @@ struct SchoolQuestionProofCard: View {
                         Text(question.workedExample)
                             .font(.kymaiaReadingBody)
                             .foregroundStyle(Color.kymaiaInk)
+                        if let board = PhysicsBoardsCatalog.shared.board(
+                            topicCode: question.topicCode,
+                            chapterNumber: question.linkedChapter,
+                            kind: .example
+                        ) {
+                            BookKitBoardDisclosure(
+                                board: board,
+                                boardsRootURL: PhysicsBoardsCatalog.boardsRootURL,
+                                customOpenLabel: "Play the board",
+                                onAssisted: { _ in
+                                    usedAssistanceThisSession = true
+                                }
+                            )
+                        }
                     }
                     .padding(Spacing.md)
                     .background(
@@ -563,6 +577,7 @@ struct SchoolQuestionProofCard: View {
                             .font(.kymaiaReadingBody)
                             .foregroundStyle(Color.kymaiaInk)
 
+                        BookKitTypingHintsBar(subject: .physics, expectedText: question.fadedAnswer)
                         PhysicsSymbolRibbon(text: $fadedInput)
 
                         LearnerTextInput(

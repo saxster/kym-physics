@@ -40,6 +40,7 @@
 		1EE5FFFC1B606E8B6466DA98 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF040A05B5F2BEDDF443A8B6 /* AppTheme.swift */; };
 		20504FBF3EDE0AB92E846C06 /* ArduinoMissionSimulator+Audio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26360907E9365877A16BC192 /* ArduinoMissionSimulator+Audio.swift */; };
 		2469F257D4AD878C8E09399D /* ConfidenceRailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECB2C95F8D695B5E173E7F2D /* ConfidenceRailView.swift */; };
+		24D12A96A6D2AEA999BB6832 /* PhysicsBoardsCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF5E50AB47AB9CD91826AAB /* PhysicsBoardsCatalog.swift */; };
 		2516C1A27CE8416E1805CB7F /* LabJournalHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1EAB43630FE2FC608B0CA23 /* LabJournalHomeView.swift */; };
 		25B8B39AE482C83E19AAB292 /* ArduinoMissionCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A91505770AEAD1EF61B5E4 /* ArduinoMissionCatalog.swift */; };
 		25DB912639D75404E9CE96FB /* PhysicsDailyRitualSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2205B954BCBE37286DD25209 /* PhysicsDailyRitualSessionView.swift */; };
@@ -53,6 +54,7 @@
 		33EC363E2458D2C4F9680DC3 /* KymLearning in Frameworks */ = {isa = PBXBuildFile; productRef = FABBF38B2A3DB81CC8722725 /* KymLearning */; };
 		35FC78D1724A0EAC944F419B /* ArduinoBoardTourView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57D7CB6FB8BFDA4AC555B199 /* ArduinoBoardTourView.swift */; };
 		36C6D1E848C56E05F0319985 /* CalendarHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8B8FA6B68D11889AEECF85D /* CalendarHomeView.swift */; };
+		37BC8665C5A79D1C25D85BCF /* PhysicsBoardsCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF5E50AB47AB9CD91826AAB /* PhysicsBoardsCatalog.swift */; };
 		3940641920281C23253E3815 /* MentoringEngines.swift in Sources */ = {isa = PBXBuildFile; fileRef = D22817F9367139130C144E6E /* MentoringEngines.swift */; };
 		3A2A9A9DEA7A0EE33D1861CD /* ConfidenceRailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECB2C95F8D695B5E173E7F2D /* ConfidenceRailView.swift */; };
 		3A4811C1602D738556EDD16D /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 789824E28C78305BC1D434FE /* ShareViewController.swift */; };
@@ -154,6 +156,7 @@
 		CC4B834B3C923C64166DFD5C /* AgentSoulSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E3E8A5B02FC176CDF8D325C /* AgentSoulSystem.swift */; };
 		CD0831637227A5304759A9DC /* TutorProfileRegistrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3009D9D0E43575906AAF1C /* TutorProfileRegistrationTests.swift */; };
 		CF49201DC33107037B6F386F /* JournalCardParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 332410178E900FB6AC180CB3 /* JournalCardParts.swift */; };
+		D2503DC080402F70552F9C65 /* PhysicsBoardsAndTypingGuideTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F5B37B957E4B7EC155712B4 /* PhysicsBoardsAndTypingGuideTests.swift */; };
 		D30033A70FB7D3AA1041D07F /* KymDesign in Frameworks */ = {isa = PBXBuildFile; productRef = A1511D7FCC5124A84465C335 /* KymDesign */; };
 		D32B058FEEF35B9504973CB6 /* DatabaseManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 904CA2AFD9E4992E274C7C14 /* DatabaseManager.swift */; };
 		D41E0B9FE013D2905D03620B /* AtomBuilderVisual.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CF07D414C66B115C8D3AF40 /* AtomBuilderVisual.swift */; };
@@ -281,6 +284,7 @@
 		789824E28C78305BC1D434FE /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		7CF07D414C66B115C8D3AF40 /* AtomBuilderVisual.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtomBuilderVisual.swift; sourceTree = "<group>"; };
 		7DCC5A1F55A05FECB4A6AAB3 /* JournalPaper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalPaper.swift; sourceTree = "<group>"; };
+		7F5B37B957E4B7EC155712B4 /* PhysicsBoardsAndTypingGuideTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsBoardsAndTypingGuideTests.swift; sourceTree = "<group>"; };
 		7F6F8EB165B1A4758DAF4B7D /* KymPhysicsWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KymPhysicsWidgets.swift; sourceTree = "<group>"; };
 		7FC5E2D5834B4555D9A46488 /* PencilWritingCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PencilWritingCanvas.swift; sourceTree = "<group>"; };
 		86198E83B644723005117F78 /* ForceArrowsVisual.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForceArrowsVisual.swift; sourceTree = "<group>"; };
@@ -324,6 +328,7 @@
 		E2470213038E8E59A67A89FB /* CircuitToggleVisual.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CircuitToggleVisual.swift; sourceTree = "<group>"; };
 		EAB09AF4A6B3DAAEA86F304B /* MovingWorldBridgeController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovingWorldBridgeController.swift; sourceTree = "<group>"; };
 		ECB2C95F8D695B5E173E7F2D /* ConfidenceRailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfidenceRailView.swift; sourceTree = "<group>"; };
+		ECF5E50AB47AB9CD91826AAB /* PhysicsBoardsCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsBoardsCatalog.swift; sourceTree = "<group>"; };
 		ED3C024BD2C71EF1F2CE4CF1 /* SemanticStyles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SemanticStyles.swift; sourceTree = "<group>"; };
 		EFD3FF2429CE43302BFB4203 /* KymPhysicsShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = KymPhysicsShareExtension.entitlements; sourceTree = "<group>"; };
 		F3CAED8DDF57A4083339050D /* KymPhysicsProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KymPhysicsProfile.swift; sourceTree = "<group>"; };
@@ -575,6 +580,7 @@
 			children = (
 				EAB09AF4A6B3DAAEA86F304B /* MovingWorldBridgeController.swift */,
 				CD3FF3CC134BA34EE0C15D19 /* MovingWorldHomeView.swift */,
+				ECF5E50AB47AB9CD91826AAB /* PhysicsBoardsCatalog.swift */,
 			);
 			path = MovingWorld;
 			sourceTree = "<group>";
@@ -655,6 +661,7 @@
 			children = (
 				911DA9E621A26010267384EF /* LearningEngineCharacterizationTests.swift */,
 				031674BB9E5C68D270C076DA /* LiveIOBridgeTests.swift */,
+				7F5B37B957E4B7EC155712B4 /* PhysicsBoardsAndTypingGuideTests.swift */,
 				A4FE799E64D3DB3D86CE47FE /* ThemeCharacterizationTests.swift */,
 				1FFAEAAB849FA18BD2CDC6FF /* ThemeTests.swift */,
 				BF3009D9D0E43575906AAF1C /* TutorProfileRegistrationTests.swift */,
@@ -1014,6 +1021,7 @@
 				698B1E1A12D59C522F361897 /* ParticleStatesVisual.swift in Sources */,
 				E268310E1CAF97598B06430D /* PencilWritingCanvas.swift in Sources */,
 				0F57FE75CE3F5EC33FB8C9BD /* PeriodicGridVisual.swift in Sources */,
+				37BC8665C5A79D1C25D85BCF /* PhysicsBoardsCatalog.swift in Sources */,
 				E1754F3285EC62FFFDF3E865 /* PhysicsCoachHomeView.swift in Sources */,
 				25DB912639D75404E9CE96FB /* PhysicsDailyRitualSessionView.swift in Sources */,
 				AC61164C2369BA6D0AC6DD53 /* PhysicsHardwareSensorManager.swift in Sources */,
@@ -1050,6 +1058,7 @@
 			files = (
 				0B4D125B4B20E1CB555AAF9F /* LearningEngineCharacterizationTests.swift in Sources */,
 				04AE942038F8E93096DE4D1C /* LiveIOBridgeTests.swift in Sources */,
+				D2503DC080402F70552F9C65 /* PhysicsBoardsAndTypingGuideTests.swift in Sources */,
 				FD65487F2E7645595C447A48 /* ThemeCharacterizationTests.swift in Sources */,
 				7446442B4CFCA87DDDDE5F95 /* ThemeTests.swift in Sources */,
 				CD0831637227A5304759A9DC /* TutorProfileRegistrationTests.swift in Sources */,
@@ -1109,6 +1118,7 @@
 				006D8BB1B3976E97DE06C544 /* ParticleStatesVisual.swift in Sources */,
 				B7D9EF41BEDE56DA82B8C177 /* PencilWritingCanvas.swift in Sources */,
 				CA375CD08D7B5BCB5EF96DED /* PeriodicGridVisual.swift in Sources */,
+				24D12A96A6D2AEA999BB6832 /* PhysicsBoardsCatalog.swift in Sources */,
 				3C403EA062675E6361F74DEC /* PhysicsCoachHomeView.swift in Sources */,
 				5E964672259A4A47A96CBE95 /* PhysicsDailyRitualSessionView.swift in Sources */,
 				75D7A5968BC12126109B7F18 /* PhysicsHardwareSensorManager.swift in Sources */,

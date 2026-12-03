@@ -287,6 +287,31 @@ class Builder:
                 buf.append(line); i += 1; continue
             flush()
             kind, arg = m.group(1), m.group(2).strip()
+            if kind == 'board':
+                # Inline offline Byrne board: ':::board <board-id> [vol=N] [variant=full|micro]'
+                parts = arg.split()
+                board_id = parts[0] if parts else ''
+                vol_num = 1 if ch.n <= 4 else (2 if ch.n <= 8 else (3 if ch.n <= 11 else 4))
+                variant = 'micro' if ('trap' in board_id or 'mistake' in board_id) else 'full'
+                for tok in parts[1:]:
+                    if tok.startswith('vol='):
+                        vol_num = int(tok.split('=', 1)[1])
+                    elif tok.startswith('variant='):
+                        variant = tok.split('=', 1)[1]
+                wname = f'atlas_board_v{vol_num}'
+                prm_json = json.dumps({'board': board_id, 'variant': variant}, ensure_ascii=False)
+                prm_attr = html.escape(prm_json, quote=True)
+                label = 'See why it breaks' if variant == 'micro' else 'Play the board'
+                out.append(
+                    f'<figure class="board-fig" data-live="{wname}" data-live-params="{prm_attr}" '
+                    f'data-live-label="{html.escape(label, quote=True)}">'
+                    f'<div class="board-placeholder"></div></figure>'
+                )
+                last_text = False; note_pos = None
+                i += 1
+                if i < len(lines) and lines[i].strip() == ':::':
+                    i += 1
+                continue
             if kind == 'live':
                 # attach a live (animated / 3D) version to the figure just above: ':::live widget {json}'
                 name, _, prm = arg.partition(' ')
@@ -875,7 +900,7 @@ def iife(entry_src, tag, folder):
     with open(entry, 'w') as f:
         f.write(entry_src)
     try:
-        subprocess.run([esbuild_bin(), entry, '--bundle', '--minify', '--format=iife', '--target=es2020', '--loader:.json=json',
+        subprocess.run([esbuild_bin(), entry, '--bundle', '--minify', '--format=iife', '--target=es2020', '--loader:.json=json', '--loader:.css=text',
                         '--legal-comments=none', f'--outfile={bundle}', '--log-level=warning'], check=True, cwd=ROOT)
         js = open(bundle, encoding='utf-8').read()
     finally:
